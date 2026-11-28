@@ -131,11 +131,11 @@ impl DeclarativePushPayload {
         let (title, summary) = match lang {
             Language::Zh => {
                 let title = if counts.running_count > 0 {
-                    format!("T3 Code · {} 个任务运行中", counts.running_count)
+                    format!("{} 个任务运行中", counts.running_count)
                 } else if counts.pending_attention_count > 0 {
-                    format!("T3 Code · {} 个待审批/输入", counts.pending_attention_count)
+                    format!("{} 个待审批/输入", counts.pending_attention_count)
                 } else {
-                    "T3 Code · 当前无运行任务".to_string()
+                    "当前无运行任务".to_string()
                 };
                 let summary = format!(
                     "运行中 {} · 待处理 {} · 失败 {}",
@@ -145,11 +145,11 @@ impl DeclarativePushPayload {
             }
             Language::En => {
                 let title = if counts.running_count > 0 {
-                    format!("T3 Code · {} running", counts.running_count)
+                    format!("{} running", counts.running_count)
                 } else if counts.pending_attention_count > 0 {
-                    format!("T3 Code · {} awaiting input", counts.pending_attention_count)
+                    format!("{} awaiting input", counts.pending_attention_count)
                 } else {
-                    "T3 Code · No running tasks".to_string()
+                    "No running tasks".to_string()
                 };
                 let summary = format!(
                     "Running {} · Attention {} · Failed {}",
@@ -801,6 +801,7 @@ mod tests {
             p256dh: ua_pub_b64,
             auth: auth_b64,
             mode: SubscriptionMode::Declarative,
+            channel: crate::domain::SubscriptionChannel::All,
             device_label: "iPhone".into(),
             origin: Some("https://pwa.example.com".into()),
             created_at: Utc::now(),

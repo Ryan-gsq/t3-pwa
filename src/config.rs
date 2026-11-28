@@ -14,6 +14,7 @@ const DEFAULT_PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const ROUTE_IOS_ADAPT: &str = "/_t3pwa/ios-adapt.js";
 pub const ROUTE_PWA_PUSH: &str = "/_t3pwa/pwa-push.js";
 pub const ROUTE_SW: &str = "/_t3pwa/sw.js";
+pub const ROUTE_OVERVIEW_SW: &str = "/_t3pwa/overview/sw.js";
 pub const ROUTE_PANEL: &str = "/_t3pwa/panel";
 
 /// Default VAPID contact subject when neither `push_subject` nor a subscriber HTTPS origin is available.

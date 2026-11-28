@@ -557,6 +557,7 @@ fn frontend_pwa_routes_and_auth_extractors_match_backend_contract() {
         ("ROUTE_IOS_ADAPT", "/_t3pwa/ios-adapt.js"),
         ("ROUTE_PWA_PUSH", "/_t3pwa/pwa-push.js"),
         ("ROUTE_SW", "/_t3pwa/sw.js"),
+        ("ROUTE_OVERVIEW_SW", "/_t3pwa/overview/sw.js"),
         ("ROUTE_PANEL", "/_t3pwa/panel"),
     ] {
         assert!(

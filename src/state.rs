@@ -1,8 +1,8 @@
 use crate::config::{AppConfig, build_api_http_client, detect_system_locale};
 use crate::domain::{
     Language, LanguagePreference, ListenerDiagnostics, ListenerPhase, PairingError, PairingOutcome,
-    PublicSubscriptionSummary, StoredSubscription, SubscriptionMode, T3Token, TaskCounts,
-    UiSnapshot,
+    PublicSubscriptionSummary, PushKind, StoredSubscription, SubscriptionChannel, SubscriptionMode,
+    T3Token, TaskCounts, UiSnapshot,
 };
 use crate::storage::{SecureStore, constant_time_code_eq, generate_pairing_code};
 use crate::t3::{T3_PWA_CLIENT_LABEL, T3Client, mint_local_t3_pairing_token};
@@ -240,11 +240,34 @@ impl AppState {
         device_label: String,
         origin: Option<String>,
     ) -> Result<StoredSubscription> {
+        self.upsert_subscription_with_channel(
+            endpoint,
+            p256dh,
+            auth,
+            mode,
+            SubscriptionChannel::All,
+            device_label,
+            origin,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_subscription_with_channel(
+        &self,
+        endpoint: String,
+        p256dh: String,
+        auth: String,
+        mode: SubscriptionMode,
+        channel: SubscriptionChannel,
+        device_label: String,
+        origin: Option<String>,
+    ) -> Result<StoredSubscription> {
         let saved = lock_unpoison(&self.store).upsert_subscription(
             endpoint,
             p256dh,
             auth,
             mode,
+            channel,
             device_label,
             origin,
         )?;
@@ -447,6 +470,7 @@ impl AppState {
     pub(crate) async fn dispatch_push<F>(
         &self,
         http: &reqwest::Client,
+        kind: PushKind,
         title_summary: &str,
         urgency: &'static str,
         build_payload: F,
@@ -454,7 +478,12 @@ impl AppState {
     where
         F: Fn(&str) -> DeclarativePushPayload,
     {
-        let subs = lock_unpoison(&self.store).subscriptions().to_vec();
+        let subs: Vec<StoredSubscription> = lock_unpoison(&self.store)
+            .subscriptions()
+            .iter()
+            .filter(|s| s.accepts(kind))
+            .cloned()
+            .collect();
         if subs.is_empty() {
             return Ok(PushDispatchReport {
                 sent: 0,
@@ -509,9 +538,13 @@ impl AppState {
             Language::Zh => "T3 Code PWA 推送已就绪",
             Language::En => "T3 Code PWA Push Ready",
         };
-        self.dispatch_push(&self.http, title_summary, "high", move |origin| {
-            DeclarativePushPayload::test_notification(origin, running, lang)
-        })
+        self.dispatch_push(
+            &self.http,
+            PushKind::Event,
+            title_summary,
+            "high",
+            move |origin| DeclarativePushPayload::test_notification(origin, running, lang),
+        )
         .await
     }
 }

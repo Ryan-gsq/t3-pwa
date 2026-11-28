@@ -615,6 +615,10 @@ async fn end_to_end_ws_listener_dedupe_and_declarative_web_push() {
         completion["notification"]["navigate"],
         "https://pwa-a.example.com/env-mock-1/thr-1"
     );
+    assert_eq!(
+        completion["notification"]["data"]["navigate"],
+        completion["notification"]["navigate"]
+    );
 
     let overview = parsed_pushes
         .iter()
@@ -624,7 +628,7 @@ async fn end_to_end_ws_listener_dedupe_and_declarative_web_push() {
     assert_eq!(overview["app_badge"], 0);
     assert_eq!(overview["mutable"], true);
     assert_eq!(overview["notification"]["silent"], true);
-    assert_eq!(overview["notification"]["title"], "T3 Code · 当前无运行任务");
+    assert_eq!(overview["notification"]["title"], "当前无运行任务");
     assert!(
         overview["notification"]["body"]
             .as_str()

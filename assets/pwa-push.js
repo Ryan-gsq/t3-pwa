@@ -13,10 +13,15 @@
     subscriptions: '/subscriptions',
   };
   const SW_URL = '/_t3pwa/sw.js';
+  const OVERVIEW_SW_URL = '/_t3pwa/overview/sw.js';
+  const OVERVIEW_SW_SCOPE = '/_t3pwa/overview/';
   const PANEL_PATH = '/_t3pwa/panel';
   const SUB_ID_KEY = 't3pwa:subscription-id:v1';
   const SUB_ORIGIN_KEY = 't3pwa:subscription-origin:v1';
   const SUB_ENDPOINT_KEY = 't3pwa:subscription-endpoint:v1';
+  const SUB_CHANNEL_KEY = 't3pwa:subscription-channel:v1';
+  const OVERVIEW_SUB_ID_KEY = 't3pwa:overview-subscription-id:v1';
+  const OVERVIEW_SUB_ENDPOINT_KEY = 't3pwa:overview-subscription-endpoint:v1';
   const OPT_OUT_KEY = 't3pwa:push-opt-out:v1';
   const POS_KEY = 't3pwa:fab-pos:v1';
   const LANG_OVERRIDE_KEY = 't3pwa:lang:v1';
@@ -873,16 +878,73 @@
 
     let refreshInFlight = null;
     let autoSyncAttemptedKey = null;
-    let overviewWorkerRegistration = null;
+    let cleanedLegacyRootWorker = false;
 
-    const persistSubscriptionMeta = (savedId, endpoint) => {
+    if (navigator.serviceWorker && typeof navigator.serviceWorker.addEventListener === 'function') {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event?.data?.type !== 't3pwa:navigate' || typeof event.data.url !== 'string') return;
+        try {
+          const target = new URL(event.data.url, location.origin);
+          if (target.origin === location.origin && target.href !== location.href) {
+            window.location.assign(target.href);
+          }
+        } catch {}
+      });
+    }
+
+    // Keep root `/` free of any Service Worker on Declarative Web Push devices so native
+    // OS deep-link navigation (`notification.navigate`) on task completion is never intercepted.
+    const cleanupLegacyRootWorker = async (caps) => {
+      if (!caps.hasWindowPush || !navigator.serviceWorker || cleanedLegacyRootWorker) return;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        const worker = reg?.active ?? reg?.waiting ?? reg?.installing;
+        if (worker?.scriptURL === new URL(SW_URL, location.origin).href) {
+          await reg.unregister();
+        }
+        cleanedLegacyRootWorker = true;
+      } catch {}
+    };
+
+    const waitForSwActive = (reg, timeoutMs = 5000) => {
+      if (!reg) return Promise.resolve(null);
+      if (reg.active) return Promise.resolve(reg);
+      const sw = reg.installing || reg.waiting;
+      if (!sw) return Promise.resolve(reg);
+      return new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(reg);
+        };
+        const timer = setTimeout(done, timeoutMs);
+        sw.addEventListener('statechange', () => {
+          if (sw.state === 'activated' || sw.state === 'redundant') done();
+        });
+      });
+    };
+
+    const persistSubscriptionMeta = (savedId, endpoint, channel = 'all') => {
       if (savedId) {
         state.subscriptionId = savedId;
         localStorage.setItem(SUB_ID_KEY, savedId);
       }
       localStorage.setItem(SUB_ORIGIN_KEY, location.origin);
       if (endpoint) localStorage.setItem(SUB_ENDPOINT_KEY, endpoint);
+      localStorage.setItem(SUB_CHANNEL_KEY, channel);
       localStorage.removeItem(OPT_OUT_KEY);
+    };
+
+    const persistOverviewMeta = (savedId, endpoint) => {
+      if (savedId) localStorage.setItem(OVERVIEW_SUB_ID_KEY, savedId);
+      if (endpoint) localStorage.setItem(OVERVIEW_SUB_ENDPOINT_KEY, endpoint);
+    };
+
+    const clearOverviewMeta = () => {
+      localStorage.removeItem(OVERVIEW_SUB_ID_KEY);
+      localStorage.removeItem(OVERVIEW_SUB_ENDPOINT_KEY);
     };
 
     const clearSubscriptionMeta = () => {
@@ -890,20 +952,86 @@
       localStorage.removeItem(SUB_ID_KEY);
       localStorage.removeItem(SUB_ORIGIN_KEY);
       localStorage.removeItem(SUB_ENDPOINT_KEY);
+      localStorage.removeItem(SUB_CHANNEL_KEY);
+      clearOverviewMeta();
     };
 
-    const syncSubscriptionToBackend = async (sub, caps, mode) => {
-      const deviceLabel = `${caps.isIOS ? 'iOS' : 'Web'} ${caps.isStandalone ? 'PWA' : 'Browser'} (${mode})`;
+    const syncSubscriptionToBackend = async (sub, caps, mode, channel = 'all') => {
+      const suffix = channel === 'overview' ? 'overview' : mode;
+      const deviceLabel = `${caps.isIOS ? 'iOS' : 'Web'} ${caps.isStandalone ? 'PWA' : 'Browser'} (${suffix})`;
       const saved = await apiFetch(ROUTES.subscriptions, {
         method: 'POST',
         body: JSON.stringify({
           subscription: sub.toJSON(),
           mode,
+          channel,
           deviceLabel,
         }),
       });
-      persistSubscriptionMeta(saved?.id || state.subscriptionId, sub.endpoint);
+      if (channel === 'overview') {
+        persistOverviewMeta(saved?.id, sub.endpoint);
+      } else {
+        persistSubscriptionMeta(saved?.id || state.subscriptionId, sub.endpoint, channel);
+      }
       return saved;
+    };
+
+    const teardownOverviewSubscription = async () => {
+      const overviewId = localStorage.getItem(OVERVIEW_SUB_ID_KEY);
+      if (navigator.serviceWorker) {
+        try {
+          const reg = await navigator.serviceWorker.getRegistration(OVERVIEW_SW_SCOPE);
+          if (reg) {
+            const sub = reg.pushManager ? await reg.pushManager.getSubscription().catch(() => null) : null;
+            if (sub) await sub.unsubscribe().catch(() => {});
+            await reg.unregister().catch(() => {});
+          }
+        } catch {}
+      }
+      if (overviewId) {
+        await apiFetch(`${ROUTES.subscriptions}/${encodeURIComponent(overviewId)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      clearOverviewMeta();
+    };
+
+    // Register an isolated `/_t3pwa/overview/` Service Worker with its own push subscription
+    // so status overview notifications can deduplicate without attaching a SW to root `/`.
+    const ensureOverviewSubscription = async (caps, mainSub, applicationServerKey = null) => {
+      if (!caps.hasWindowPush || !navigator.serviceWorker || !mainSub?.endpoint) {
+        return null;
+      }
+      try {
+        const reg = await navigator.serviceWorker.register(OVERVIEW_SW_URL, { scope: OVERVIEW_SW_SCOPE });
+        if (typeof reg.update === 'function') {
+          reg.update().catch(() => {});
+        }
+        await waitForSwActive(reg);
+        if (!reg.pushManager) return null;
+
+        let overviewSub = await reg.pushManager.getSubscription();
+        if (!overviewSub) {
+          let key = applicationServerKey;
+          if (!key) {
+            const { publicKey } = await apiFetch(ROUTES.vapidPublicKey);
+            key = urlBase64ToUint8Array(publicKey);
+          }
+          overviewSub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: key,
+          });
+        }
+        if (!overviewSub || !overviewSub.endpoint) return null;
+        if (overviewSub.endpoint === mainSub.endpoint) {
+          // Browser reused the root endpoint instead of isolating by scope; remove redundant SW.
+          await reg.unregister().catch(() => {});
+          clearOverviewMeta();
+          return null;
+        }
+        await syncSubscriptionToBackend(overviewSub, caps, 'service-worker', 'overview');
+        return overviewSub;
+      } catch {
+        return null;
+      }
     };
 
     const autoSyncSubscriptionIfNeeded = async () => {
@@ -914,28 +1042,32 @@
       const existingSub = await getExistingSubscription(caps);
       if (!existingSub) return;
 
-      // Existing declarative subscriptions can use a worker on the same origin.
-      if (caps.hasWindowPush && navigator.serviceWorker && !overviewWorkerRegistration) {
-        overviewWorkerRegistration = navigator.serviceWorker.register(SW_URL, { scope: '/' })
-          .catch(() => { overviewWorkerRegistration = null; });
+      await cleanupLegacyRootWorker(caps);
+
+      let overviewSub = null;
+      if (caps.hasWindowPush) {
+        overviewSub = await ensureOverviewSubscription(caps, existingSub);
       }
+      const desiredChannel = overviewSub ? 'events' : 'all';
 
       const savedOrigin = localStorage.getItem(SUB_ORIGIN_KEY);
       const savedEndpoint = localStorage.getItem(SUB_ENDPOINT_KEY);
+      const savedChannel = localStorage.getItem(SUB_CHANNEL_KEY);
       const backendEmpty = Number(state.status?.subscriptionCount ?? 0) === 0;
       const needsSync =
         savedOrigin !== location.origin ||
         savedEndpoint !== existingSub.endpoint ||
+        savedChannel !== desiredChannel ||
         !state.subscriptionId ||
         backendEmpty;
 
-      const attemptKey = `${location.origin}|${existingSub.endpoint}|${backendEmpty ? '0' : '1'}`;
+      const attemptKey = `${location.origin}|${existingSub.endpoint}|${desiredChannel}|${backendEmpty ? '0' : '1'}`;
       if (!needsSync || autoSyncAttemptedKey === attemptKey) return;
       autoSyncAttemptedKey = attemptKey;
 
       try {
         const mode = caps.hasWindowPush ? 'declarative' : 'service-worker';
-        await syncSubscriptionToBackend(existingSub, caps, mode);
+        await syncSubscriptionToBackend(existingSub, caps, mode, desiredChannel);
         state.status = await apiFetch(ROUTES.status);
       } catch {}
     };
@@ -1156,6 +1288,7 @@
             if (state.subscriptionId) {
               await apiFetch(`${ROUTES.subscriptions}/${encodeURIComponent(state.subscriptionId)}`, { method: 'DELETE' }).catch(() => {});
             }
+            await teardownOverviewSubscription();
             clearSubscriptionMeta();
             localStorage.setItem(OPT_OUT_KEY, '1');
             autoSyncAttemptedKey = null;
@@ -1187,7 +1320,9 @@
 
           let sub = null;
           let mode = caps.preferredMode;
+          let channel = 'all';
           if (caps.hasWindowPush) {
+            await cleanupLegacyRootWorker(caps);
             sub = await window.pushManager.getSubscription();
             if (!sub) {
               sub = await window.pushManager.subscribe({
@@ -1195,6 +1330,8 @@
                 applicationServerKey,
               });
             }
+            const overviewSub = await ensureOverviewSubscription(caps, sub, applicationServerKey);
+            channel = overviewSub ? 'events' : 'all';
             mode = 'declarative';
           } else if (caps.hasSwPush) {
             const reg = await navigator.serviceWorker.register(SW_URL, { scope: '/' });
@@ -1211,7 +1348,7 @@
             throw new Error(curTr.pushUnsupportedErr);
           }
 
-          await syncSubscriptionToBackend(sub, caps, mode);
+          await syncSubscriptionToBackend(sub, caps, mode, channel);
           autoSyncAttemptedKey = null;
           await refreshStatus();
           showFeedback('ok', curTr.pushEnabledOk(mode));

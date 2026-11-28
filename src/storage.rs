@@ -1,4 +1,6 @@
-use crate::domain::{PublicSubscriptionSummary, StoredSubscription, SubscriptionMode, T3Token};
+use crate::domain::{
+    PublicSubscriptionSummary, StoredSubscription, SubscriptionChannel, SubscriptionMode, T3Token,
+};
 use anyhow::{Context, Result};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -296,12 +298,14 @@ impl SecureStore {
             .collect()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn upsert_subscription(
         &mut self,
         endpoint: String,
         p256dh: String,
         auth: String,
         mode: SubscriptionMode,
+        channel: SubscriptionChannel,
         device_label: String,
         origin: Option<String>,
     ) -> Result<StoredSubscription> {
@@ -314,6 +318,7 @@ impl SecureStore {
             existing.p256dh = p256dh;
             existing.auth = auth;
             existing.mode = mode;
+            existing.channel = channel;
             existing.device_label = device_label;
             if origin.is_some() {
                 existing.origin = origin;
@@ -330,6 +335,7 @@ impl SecureStore {
             p256dh,
             auth,
             mode,
+            channel,
             device_label,
             origin,
             created_at: Utc::now(),
@@ -378,16 +384,37 @@ impl SecureStore {
         }
 
         let before = self.state.subscriptions.len();
+        let mut pruned_overview_origins: Vec<Option<String>> = Vec::new();
         if !dead_targets.is_empty() {
             self.state.subscriptions.retain(|s| {
-                !dead_targets
+                let is_dead = dead_targets
                     .iter()
-                    .any(|(dead_id, dead_key)| dead_id == &s.id && dead_key == &s.p256dh)
+                    .any(|(dead_id, dead_key)| dead_id == &s.id && dead_key == &s.p256dh);
+                if is_dead && s.channel == SubscriptionChannel::Overview {
+                    pruned_overview_origins.push(s.origin.clone());
+                }
+                !is_dead
             });
         }
         let pruned = before - self.state.subscriptions.len();
         if pruned > 0 {
             changed = true;
+            // Self-heal: if an isolated overview subscription expired and no overview channel
+            // remains for that origin, promote `Events` subscriptions back to `All`.
+            for origin in pruned_overview_origins {
+                let has_remaining_overview = self
+                    .state
+                    .subscriptions
+                    .iter()
+                    .any(|s| s.channel == SubscriptionChannel::Overview && s.origin == origin);
+                if !has_remaining_overview {
+                    for sub in &mut self.state.subscriptions {
+                        if sub.channel == SubscriptionChannel::Events && sub.origin == origin {
+                            sub.channel = SubscriptionChannel::All;
+                        }
+                    }
+                }
+            }
         }
 
         if changed {
@@ -515,6 +542,7 @@ mod tests {
                     "p256dh-1".into(),
                     "auth".into(),
                     SubscriptionMode::Declarative,
+                    SubscriptionChannel::All,
                     "iPhone".into(),
                     Some("https://a.example.com".into()),
                 )
@@ -525,6 +553,7 @@ mod tests {
                     "p256dh-dead".into(),
                     "auth".into(),
                     SubscriptionMode::ServiceWorker,
+                    SubscriptionChannel::All,
                     "Old iPad".into(),
                     Some("https://b.example.com".into()),
                 )
@@ -620,6 +649,46 @@ mod tests {
         let reloaded = daemon_store.reload_t3_access_token().unwrap();
         assert_eq!(reloaded.access_token, "new-cli-token");
         assert!(reloaded.expires_at.is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pruning_expired_overview_subscription_promotes_events_subscription_back_to_all() {
+        let dir = std::env::temp_dir().join(format!("t3pwa-channel-{}", Uuid::new_v4()));
+        let mut store = SecureStore::open(&dir, false).unwrap();
+        let events_sub = store
+            .upsert_subscription(
+                "https://web.push.apple.com/events".into(),
+                "k-events".into(),
+                "a".into(),
+                SubscriptionMode::Declarative,
+                SubscriptionChannel::Events,
+                "iPhone (declarative)".into(),
+                Some("https://pwa.example.com".into()),
+            )
+            .unwrap();
+        let overview_sub = store
+            .upsert_subscription(
+                "https://web.push.apple.com/overview".into(),
+                "k-overview".into(),
+                "a".into(),
+                SubscriptionMode::ServiceWorker,
+                SubscriptionChannel::Overview,
+                "iPhone (overview)".into(),
+                Some("https://pwa.example.com".into()),
+            )
+            .unwrap();
+
+        let pruned = store
+            .apply_push_results(
+                &HashMap::new(),
+                &[(overview_sub.id.clone(), "k-overview".into())],
+            )
+            .unwrap();
+        assert_eq!(pruned, 1);
+        assert_eq!(store.subscriptions().len(), 1);
+        assert_eq!(store.subscriptions()[0].id, events_sub.id);
+        assert_eq!(store.subscriptions()[0].channel, SubscriptionChannel::All);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,7 @@
 use super::{ProxyContext, is_cross_site_request, json_error};
 use crate::domain::{
-    Language, LanguagePreference, ListenerPhase, PublicSubscriptionSummary, SubscriptionMode,
+    Language, LanguagePreference, ListenerPhase, PublicSubscriptionSummary, SubscriptionChannel,
+    SubscriptionMode,
 };
 use crate::state::AppState;
 use crate::webpush::validate_subscription_keys;
@@ -190,12 +191,18 @@ pub(super) struct UpsertSubscriptionRequest {
     subscription: WebPushSubscriptionJson,
     #[serde(default = "default_mode")]
     mode: String,
+    #[serde(default = "default_channel")]
+    channel: String,
     #[serde(default = "default_device_label")]
     device_label: String,
 }
 
 fn default_mode() -> String {
     SubscriptionMode::Declarative.as_str().to_string()
+}
+
+fn default_channel() -> String {
+    SubscriptionChannel::All.as_str().to_string()
 }
 
 fn default_device_label() -> String {
@@ -219,6 +226,7 @@ struct WebPushKeysJson {
 struct UpsertSubscriptionResponse {
     id: String,
     mode: SubscriptionMode,
+    channel: SubscriptionChannel,
     device_label: String,
 }
 
@@ -423,14 +431,16 @@ pub(super) async fn api_upsert_subscription(
         return json_error(StatusCode::BAD_REQUEST, format!("invalid subscription keys: {err}"));
     }
     let mode = SubscriptionMode::parse_or_default(&body.mode);
+    let channel = SubscriptionChannel::parse_or_default(&body.channel);
     let label = body.device_label.chars().take(64).collect::<String>();
     let origin = extract_request_origin(&headers);
 
-    let saved = match ctx.state.upsert_subscription(
+    let saved = match ctx.state.upsert_subscription_with_channel(
         body.subscription.endpoint,
         body.subscription.keys.p256dh,
         body.subscription.keys.auth,
         mode,
+        channel,
         label,
         origin,
     ) {
@@ -440,6 +450,7 @@ pub(super) async fn api_upsert_subscription(
     axum::Json(UpsertSubscriptionResponse {
         id: saved.id,
         mode: saved.mode,
+        channel: saved.channel,
         device_label: saved.device_label,
     })
     .into_response()

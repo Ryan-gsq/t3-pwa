@@ -3,7 +3,8 @@ mod forward;
 mod html;
 
 use crate::config::{
-    ROUTE_IOS_ADAPT, ROUTE_PANEL, ROUTE_PWA_PUSH, ROUTE_SW, build_proxy_http_client,
+    ROUTE_IOS_ADAPT, ROUTE_OVERVIEW_SW, ROUTE_PANEL, ROUTE_PWA_PUSH, ROUTE_SW,
+    build_proxy_http_client,
 };
 use crate::state::AppState;
 use axum::Router;
@@ -16,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 const IOS_ADAPT_JS: &str = include_str!("../../assets/ios-adapt.js");
 const PWA_PUSH_JS: &str = include_str!("../../assets/pwa-push.js");
 const SW_JS: &str = include_str!("../../assets/sw.js");
+const OVERVIEW_SW_JS: &str = include_str!("../../assets/overview-sw.js");
 
 #[derive(Clone)]
 pub(super) struct ProxyContext {
@@ -37,6 +39,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(ROUTE_IOS_ADAPT, get(serve_ios_adapt))
         .route(ROUTE_PWA_PUSH, get(serve_pwa_push))
         .route(ROUTE_SW, get(serve_sw))
+        .route(ROUTE_OVERVIEW_SW, get(serve_overview_sw))
         .route(ROUTE_PANEL, get(serve_panel_page))
         .route(api::ROUTE_SESSION, get(api::api_session))
         .route(api::ROUTE_AUTO_PAIR, post(api::api_auto_pair))
@@ -86,6 +89,18 @@ async fn serve_sw() -> impl IntoResponse {
             (HeaderName::from_static("service-worker-allowed"), "/"),
         ],
         SW_JS,
+    )
+}
+
+async fn serve_overview_sw() -> impl IntoResponse {
+    // Intentionally omit `Service-Worker-Allowed: /` so this worker is strictly confined
+    // to `/_t3pwa/overview/` and never controls `/` or root Declarative Web Push clicks.
+    (
+        [
+            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        OVERVIEW_SW_JS,
     )
 }
 

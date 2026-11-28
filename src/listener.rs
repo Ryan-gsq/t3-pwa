@@ -215,11 +215,17 @@ async fn connect_and_stream(
                             crate::domain::Language::En => "T3 Code Status Overview",
                         };
                         if let Err(err) = state
-                            .dispatch_push(http, summary_title, "low", |origin| {
-                                DeclarativePushPayload::status_overview(
-                                    origin, &counts, &titles, lang,
-                                )
-                            })
+                            .dispatch_push(
+                                http,
+                                crate::domain::PushKind::Overview,
+                                summary_title,
+                                "low",
+                                |origin| {
+                                    DeclarativePushPayload::status_overview(
+                                        origin, &counts, &titles, lang,
+                                    )
+                                },
+                            )
                             .await
                         {
                             warn!(error = %err, "failed to dispatch silent status overview push");
@@ -429,9 +435,13 @@ async fn handle_shell_stream_item(
         }
         let lang = state.effective_language();
         if let Err(err) = state
-            .dispatch_push(http, ev.title(lang), ev.kind.urgency(), |origin| {
-                DeclarativePushPayload::from_event(&ev, origin, env_id.as_deref(), lang)
-            })
+            .dispatch_push(
+                http,
+                crate::domain::PushKind::Event,
+                ev.title(lang),
+                ev.kind.urgency(),
+                |origin| DeclarativePushPayload::from_event(&ev, origin, env_id.as_deref(), lang),
+            )
             .await
         {
             warn!(error = %err, "failed to dispatch Web Push notification");

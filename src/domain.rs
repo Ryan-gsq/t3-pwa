@@ -127,6 +127,51 @@ impl<'de> Deserialize<'de> for SubscriptionMode {
     }
 }
 
+/// Delivery channel for a push subscription so an iOS Declarative PWA can isolate
+/// root-scope event deep-links (`Events`) from sub-scope overview merging (`Overview`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SubscriptionChannel {
+    #[default]
+    All,
+    Events,
+    Overview,
+}
+
+impl SubscriptionChannel {
+    pub fn parse_or_default(raw: &str) -> Self {
+        match raw.trim() {
+            "events" => Self::Events,
+            "overview" => Self::Overview,
+            _ => Self::All,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Events => "events",
+            Self::Overview => "overview",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SubscriptionChannel {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Ok(Self::parse_or_default(&raw))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushKind {
+    Event,
+    Overview,
+}
+
 /// Persisted push subscription with private subscriber keys (never returned over HTTP APIs).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredSubscription {
@@ -136,6 +181,8 @@ pub struct StoredSubscription {
     pub auth: String,
     #[serde(default)]
     pub mode: SubscriptionMode,
+    #[serde(default)]
+    pub channel: SubscriptionChannel,
     pub device_label: String,
     /// Browser origin (e.g. `https://a.example.com`) detected automatically when subscribing.
     #[serde(default)]
@@ -145,12 +192,24 @@ pub struct StoredSubscription {
     pub last_error: Option<String>,
 }
 
+impl StoredSubscription {
+    pub fn accepts(&self, kind: PushKind) -> bool {
+        matches!(
+            (self.channel, kind),
+            (SubscriptionChannel::All, _)
+                | (SubscriptionChannel::Events, PushKind::Event)
+                | (SubscriptionChannel::Overview, PushKind::Overview)
+        )
+    }
+}
+
 /// Safe public summary returned over authenticated API (never exposes endpoint path or keys).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicSubscriptionSummary {
     pub id: String,
     pub mode: SubscriptionMode,
+    pub channel: SubscriptionChannel,
     pub device_label: String,
     pub endpoint_host: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -169,6 +228,7 @@ impl From<&StoredSubscription> for PublicSubscriptionSummary {
         Self {
             id: s.id.clone(),
             mode: s.mode,
+            channel: s.channel,
             device_label: s.device_label.clone(),
             endpoint_host,
             origin: s.origin.clone(),
@@ -835,5 +895,42 @@ mod tests {
             serde_json::from_str::<SubscriptionMode>(r#""legacy-v0""#).unwrap(),
             SubscriptionMode::Declarative
         );
+    }
+
+    #[test]
+    fn subscription_channel_routes_events_and_overview_independently() {
+        assert_eq!(
+            serde_json::from_str::<SubscriptionChannel>(r#""events""#).unwrap(),
+            SubscriptionChannel::Events
+        );
+        assert_eq!(
+            serde_json::from_str::<SubscriptionChannel>(r#""overview""#).unwrap(),
+            SubscriptionChannel::Overview
+        );
+        assert_eq!(
+            serde_json::from_str::<SubscriptionChannel>(r#""unknown""#).unwrap(),
+            SubscriptionChannel::All
+        );
+
+        let make = |channel| StoredSubscription {
+            id: "id".into(),
+            endpoint: "https://web.push.apple.com/test".into(),
+            p256dh: "k".into(),
+            auth: "a".into(),
+            mode: SubscriptionMode::Declarative,
+            channel,
+            device_label: "iPhone".into(),
+            origin: Some("https://pwa.example.com".into()),
+            created_at: Utc::now(),
+            last_success_at: None,
+            last_error: None,
+        };
+
+        assert!(make(SubscriptionChannel::All).accepts(PushKind::Event));
+        assert!(make(SubscriptionChannel::All).accepts(PushKind::Overview));
+        assert!(make(SubscriptionChannel::Events).accepts(PushKind::Event));
+        assert!(!make(SubscriptionChannel::Events).accepts(PushKind::Overview));
+        assert!(!make(SubscriptionChannel::Overview).accepts(PushKind::Event));
+        assert!(make(SubscriptionChannel::Overview).accepts(PushKind::Overview));
     }
 }

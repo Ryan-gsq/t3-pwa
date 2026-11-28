@@ -27,7 +27,7 @@ self.addEventListener('push', (event) => {
 
   const displayNotification = async () => {
     if (isOverview) {
-      // iOS can display multiple notifications with the same tag in Notification Center.
+      // iOS can stack notifications with the same tag unless previous ones are closed first.
       try {
         const previous = await self.registration.getNotifications({ tag });
         for (const notification of previous) notification.close();
@@ -71,24 +71,60 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.navigate || '/';
+  const targetUrl = event.notification?.navigate || event.notification?.data?.navigate || '/';
 
   event.waitUntil((async () => {
-    const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const absTarget = new URL(targetUrl, self.location.origin).href;
-    for (const client of allClients) {
-      if (new URL(client.url).origin === self.location.origin) {
+    const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const sameOriginClients = allClients.filter((client) => {
+      try {
+        return new URL(client.url).origin === self.location.origin;
+      } catch {
+        return false;
+      }
+    });
+
+    const exactClient = sameOriginClients.find((client) => client.url === absTarget);
+    if (exactClient) {
+      try {
+        if (typeof exactClient.focus === 'function') {
+          await exactClient.focus();
+        }
+        return;
+      } catch {}
+    }
+
+    for (const client of sameOriginClients) {
+      if (typeof client.navigate === 'function') {
         try {
-          await client.focus();
-          if ('navigate' in client && client.url !== absTarget) {
-            await client.navigate(absTarget);
+          const navigated = await client.navigate(absTarget);
+          if (navigated) {
+            if (typeof navigated.focus === 'function') {
+              await navigated.focus();
+            }
+            return;
           }
-          return;
         } catch {}
       }
     }
+
     if (self.clients.openWindow) {
-      await self.clients.openWindow(absTarget);
+      try {
+        const opened = await self.clients.openWindow(absTarget);
+        if (opened) return;
+      } catch {}
+    }
+
+    const fallbackClient = sameOriginClients[0];
+    if (fallbackClient) {
+      try {
+        if (typeof fallbackClient.postMessage === 'function') {
+          fallbackClient.postMessage({ type: 't3pwa:navigate', url: absTarget });
+        }
+        if (typeof fallbackClient.focus === 'function') {
+          await fallbackClient.focus();
+        }
+      } catch {}
     }
   })());
 });
