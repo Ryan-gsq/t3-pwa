@@ -383,7 +383,7 @@ impl AppState {
         self.notify_ui();
     }
 
-    pub(crate) fn set_listener_error_message(&self, error: Option<String>) {
+    pub fn set_listener_error_message(&self, error: Option<String>) {
         write_unpoison(&self.listener_diag).last_error = error;
         self.notify_ui();
     }
