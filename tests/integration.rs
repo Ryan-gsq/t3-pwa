@@ -622,6 +622,7 @@ async fn end_to_end_ws_listener_dedupe_and_declarative_web_push() {
         .expect("missing silent status overview push");
     assert_eq!(overview["web_push"], 8030);
     assert_eq!(overview["app_badge"], 0);
+    assert_eq!(overview["mutable"], true);
     assert_eq!(overview["notification"]["silent"], true);
     assert_eq!(overview["notification"]["title"], "T3 Code · 当前无运行任务");
     assert!(

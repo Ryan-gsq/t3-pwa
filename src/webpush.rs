@@ -194,7 +194,7 @@ impl DeclarativePushPayload {
             "failedCount": counts.failed_count,
             "navigate": navigate,
         });
-        Self::build(
+        let mut payload = Self::build(
             public_origin,
             lang,
             title,
@@ -204,7 +204,10 @@ impl DeclarativePushPayload {
             counts.running_count,
             true,
             data,
-        )
+        );
+        // Let the service worker close the previous overview before WebKit displays this one.
+        payload.mutable = true;
+        payload
     }
 
     pub fn test_notification(public_origin: &str, running_count: usize, lang: Language) -> Self {

@@ -14,7 +14,6 @@
   };
   const SW_URL = '/_t3pwa/sw.js';
   const PANEL_PATH = '/_t3pwa/panel';
-  const HIDE_KEY = 't3pwa:fab-hidden:v1';
   const SUB_ID_KEY = 't3pwa:subscription-id:v1';
   const SUB_ORIGIN_KEY = 't3pwa:subscription-origin:v1';
   const SUB_ENDPOINT_KEY = 't3pwa:subscription-endpoint:v1';
@@ -42,7 +41,6 @@
       pairIntro: 'Enter the pairing code shown in the desktop <b>T3 PWA</b> menu bar.',
       pairPlaceholder: 'Pair code (e.g. ABCD-1234)',
       pairSubmit: 'Pair & Continue',
-      hideFabTemporarily: 'Hide Floating Button',
       enterPairCodeFirst: 'Please enter the pairing code first',
       pairSuccess: 'Paired successfully',
       statusLoadFailed: (msg) => `Failed to load status: ${msg}`,
@@ -78,8 +76,7 @@
       pushDescOff: 'Disabled · Turn on to receive push alerts on this device',
       syncDeskTitle: 'Sync Desktop T3 Code Settings',
       syncDeskDesc: 'Mirror desktop theme and UI preferences to this device',
-      hideFab: 'Hide Floating Button',
-      footnote: 'Drag pill to dock on either edge. Visit <span class="mono">/_t3pwa/panel</span> anytime to restore.',
+      footnote: 'Drag the pill to dock it on either edge.',
       pushDisabledOk: 'Push notifications disabled for this device',
       pushDisableFailed: (msg) => `Failed to disable push: ${msg}`,
       permNotGranted: (p) => `Notification permission not granted (${p})`,
@@ -109,7 +106,6 @@
       pairIntro: '首次使用需输入主机端 <b>T3 PWA</b> 菜单栏显示的配对码。',
       pairPlaceholder: '输入配对码 (如 ABCD-1234)',
       pairSubmit: '配对并继续',
-      hideFabTemporarily: '暂时隐藏悬浮按钮',
       enterPairCodeFirst: '请先输入配对码',
       pairSuccess: '配对成功',
       statusLoadFailed: (msg) => `状态加载失败：${msg}`,
@@ -145,8 +141,7 @@
       pushDescOff: '未开启 · 打开开关以接收本机推送提醒',
       syncDeskTitle: '同步桌面端 T3 Code 配置',
       syncDeskDesc: '将桌面端的主题与界面设置同步到本机',
-      hideFab: '隐藏悬浮按钮',
-      footnote: '悬浮胶囊可拖动贴边；隐藏后访问 <span class="mono">/_t3pwa/panel</span> 可随时恢复。',
+      footnote: '悬浮胶囊可拖动至屏幕任一侧贴边。',
       pushDisabledOk: '已关闭本机推送通知',
       pushDisableFailed: (msg) => `关闭推送失败：${msg}`,
       permNotGranted: (p) => `通知权限未授予 (${p})`,
@@ -356,7 +351,6 @@
         }
         .fab.docked .label-full { display: none; }
         .fab:not(.docked) .label-mini { display: none; }
-        .fab.hidden { display: none; }
         .label-mini {
           font-size: 11px;
           font-weight: 700;
@@ -604,30 +598,6 @@
           transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
         }
         .switch.on .switch-thumb { transform: translateX(18px); }
-        .footer-bar {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 8px;
-          padding-top: 2px;
-        }
-        .ghost-btn {
-          width: 100%;
-          padding: 9px 12px;
-          border-radius: 11px;
-          border: 1px solid rgba(255,255,255,0.08);
-          background: rgba(255,255,255,0.03);
-          color: #a1a1aa;
-          font-size: 12.5px;
-          font-weight: 500;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          cursor: pointer;
-          transition: background 0.15s ease, color 0.15s ease;
-        }
-        .ghost-btn:hover { background: rgba(255,255,255,0.08); color: #e4e4e7; }
         .footnote {
           font-size: 11px;
           color: #71717a;
@@ -661,7 +631,6 @@
           color: #fff;
         }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .btn.secondary { background: rgba(255,255,255,0.09); color: #f4f4f5; }
         .msg { font-size: 12px; margin-top: 10px; padding: 9px 11px; border-radius: 10px; display: none; line-height: 1.4; }
         .msg.show { display: block; }
         .msg.info { background: rgba(59,130,246,0.15); color: #93c5fd; }
@@ -731,12 +700,6 @@
       scheduleAutoDock(delay);
     };
 
-    const hideFab = () => {
-      localStorage.setItem(HIDE_KEY, '1');
-      fab.classList.add('hidden');
-      backdrop.classList.remove('open');
-    };
-
     applyFabPos();
     scheduleAutoDock(2200);
     window.addEventListener('resize', () => applyFabPos());
@@ -801,10 +764,6 @@
 
     fab.addEventListener('pointerup', endDrag);
     fab.addEventListener('pointercancel', endDrag);
-
-    if (localStorage.getItem(HIDE_KEY) === '1' && !location.pathname.startsWith(PANEL_PATH)) {
-      fab.classList.add('hidden');
-    }
 
     const state = {
       authenticated: false,
@@ -914,6 +873,7 @@
 
     let refreshInFlight = null;
     let autoSyncAttemptedKey = null;
+    let overviewWorkerRegistration = null;
 
     const persistSubscriptionMeta = (savedId, endpoint) => {
       if (savedId) {
@@ -953,6 +913,12 @@
       if (caps.hasNotification && Notification.permission !== 'granted') return;
       const existingSub = await getExistingSubscription(caps);
       if (!existingSub) return;
+
+      // Existing declarative subscriptions can use a worker on the same origin.
+      if (caps.hasWindowPush && navigator.serviceWorker && !overviewWorkerRegistration) {
+        overviewWorkerRegistration = navigator.serviceWorker.register(SW_URL, { scope: '/' })
+          .catch(() => { overviewWorkerRegistration = null; });
+      }
 
       const savedOrigin = localStorage.getItem(SUB_ORIGIN_KEY);
       const savedEndpoint = localStorage.getItem(SUB_ENDPOINT_KEY);
@@ -1050,7 +1016,6 @@
           </div>
           <input class="input mono" id="pairCode" type="text" autocomplete="one-time-code" placeholder="${escapeHtml(tr.pairPlaceholder)}" />
           <button class="btn" id="pairBtn" type="button">${escapeHtml(tr.pairSubmit)}</button>
-          <button class="btn secondary" id="hideFabBtn" type="button">${escapeHtml(tr.hideFabTemporarily)}</button>
         `;
         const pairBtn = shadow.getElementById('pairBtn');
         pairBtn.onclick = () => runBusy(pairBtn, async () => {
@@ -1071,7 +1036,6 @@
             showFeedback('err', t().pairFailed(err.message));
           }
         });
-        shadow.getElementById('hideFabBtn').onclick = hideFab;
         return;
       }
 
@@ -1178,17 +1142,7 @@
             </span>
           </button>
         </div>
-        <div class="footer-bar">
-          <button class="ghost-btn" id="hideFabAuthedBtn" type="button">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
-              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
-              <line x1="1" y1="1" x2="23" y2="23"/>
-            </svg>
-            <span>${escapeHtml(tr.hideFab)}</span>
-          </button>
-          <div class="footnote">${tr.footnote}</div>
-        </div>
+        <div class="footnote">${escapeHtml(tr.footnote)}</div>
       `;
 
       const pushToggleBtn = shadow.getElementById('pushToggleBtn');
@@ -1300,8 +1254,6 @@
         }
         await render();
       });
-
-      shadow.getElementById('hideFabAuthedBtn').onclick = hideFab;
     };
 
     const closePanel = () => {
@@ -1311,8 +1263,7 @@
 
     const openPanel = async () => {
       clearTimeout(dockTimer);
-      fab.classList.remove('hidden', 'docked');
-      localStorage.removeItem(HIDE_KEY);
+      fab.classList.remove('docked');
       backdrop.classList.add('open');
       clearFeedback();
       await refreshStatus();

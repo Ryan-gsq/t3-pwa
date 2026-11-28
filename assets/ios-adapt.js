@@ -19,6 +19,30 @@
 
     const baseStyle = document.createElement('style');
     baseStyle.textContent = `html,body{overscroll-behavior-x:none}${UI_SEL}{-webkit-touch-callout:none}input,textarea,[contenteditable],[contenteditable] *{-webkit-touch-callout:default}`;
+
+    const isStandalone = navigator.standalone === true ||
+      window.matchMedia('(display-mode: standalone)').matches;
+    if (isStandalone && CSS.supports('(-webkit-touch-callout: none) and (-webkit-background-clip: text)')) {
+      // WebKit samples full-width fixed backgrounds thicker than 10px at the viewport edge.
+      // Clipping to empty text leaves a color for WebKit to sample without painting over the header.
+      baseStyle.textContent += `
+        #t3pwa-top-edge {
+          position: fixed;
+          inset: 0 0 auto;
+          height: 11px;
+          z-index: 2147483647;
+          pointer-events: none;
+          background-color: inherit;
+          -webkit-background-clip: text;
+          background-clip: text;
+        }
+      `;
+      const topEdge = document.createElement('div');
+      topEdge.id = 't3pwa-top-edge';
+      topEdge.setAttribute('aria-hidden', 'true');
+      document.body.append(topEdge);
+    }
+
     (document.head || document.documentElement).append(baseStyle);
 
     const seenSheets = new WeakSet();
