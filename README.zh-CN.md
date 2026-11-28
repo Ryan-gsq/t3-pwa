@@ -60,7 +60,7 @@
 5. **中英双语（`zh` / `en`）与全平台构建发布**
    - 默认自动检测系统语言（中文环境使用中文，其他环境默认回退英语 `en`）。
    - 主机端可通过 macOS 菜单栏 **「语言 / Language」**、`--language`、`T3_PWA_LANGUAGE` 或 `config.toml` 随时切换并持久化；Web PWA 面板默认跟随主机端语言，并支持在面板顶部手动切换（`自动 / EN / 中`）。
-   - macOS 提供原生菜单栏应用，Windows 与 Linux 默认以无头后台模式运行；已内置 GitHub Actions 自动化 CI 与跨平台 Release 工作流（**macOS arm64/x86_64 + Linux x86_64 + Windows x86_64**）。
+   - **macOS、Windows 与 Linux 桌面端**均支持原生系统托盘/菜单栏应用（无桌面显示环境或传入 `--headless` 时自动降级为无头后台模式）；内置 GitHub Actions 自动化 CI 与跨平台 Release 工作流（**macOS arm64/x86_64 + Linux x86_64 + Windows x86_64**）。
 
 6. **安全与认证**
    - VAPID 私钥与 T3 访问令牌默认存入 **macOS Keychain**（`com.t3pwa.secrets`），无 Keychain 环境回退至 `0600` 权限本地文件。

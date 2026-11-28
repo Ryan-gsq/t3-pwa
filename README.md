@@ -60,7 +60,7 @@
 5. **Bilingual UI & Notifications (`en` / `zh`) + Cross-Platform Builds**
    - Automatically detects OS locale (Chinese locales use `zh`, all others default to English `en`).
    - Host language can be switched anytime from the macOS menu bar (**Language / 语言**), `--language`, `T3_PWA_LANGUAGE`, or `config.toml`; the Web PWA panel follows the host language by default and also supports per-device manual override (`Auto / EN / 中`).
-   - Runs as a native menu bar app on macOS and headless daemon on Windows & Linux, with automated GitHub Actions builds and releases for **macOS (arm64 + x86_64)**, **Linux (x86_64)**, and **Windows (x86_64)**.
+   - Runs as a native system tray / menu bar companion on **macOS, Windows, and Linux desktop** (automatically falling back to headless mode on servers without a display or when `--headless` is passed), with automated GitHub Actions builds and releases for **macOS (arm64 + x86_64)**, **Linux (x86_64)**, and **Windows (x86_64)**.
 
 6. **Security & Secrets**
    - Stores VAPID private key and T3 access token in **macOS Keychain** (`com.t3pwa.secrets`), falling back to `0600` local files on non-Keychain environments.

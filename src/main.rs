@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use t3_pwa::config::{AppConfig, build_probe_http_client};
+use t3_pwa::config::{AppConfig, build_probe_http_client, has_desktop_display};
 use t3_pwa::domain::{Language, LanguagePreference};
 use t3_pwa::listener::run_listener_loop;
 use t3_pwa::menubar::run_menubar;
@@ -96,7 +96,7 @@ fn main() -> Result<()> {
     let mut config = AppConfig::load(cli.config.as_deref())?;
 
     let command = cli.command.unwrap_or(Commands::Run {
-        headless: !cfg!(target_os = "macos"),
+        headless: false,
         listen: None,
         upstream: None,
         language: None,
@@ -247,7 +247,7 @@ fn main() -> Result<()> {
                 run_listener_loop(listener_state).await;
             });
 
-            if headless || !cfg!(target_os = "macos") {
+            let run_headless = |state: &AppState, rt: &tokio::runtime::Runtime| {
                 println!("t3-pwa running in headless mode");
                 println!("  Proxy        : http://{}", state.config.listen_addr);
                 println!("  Upstream     : {}", state.config.upstream_url);
@@ -257,10 +257,21 @@ fn main() -> Result<()> {
                 rt.block_on(async {
                     let _ = tokio::signal::ctrl_c().await;
                 });
+            };
+
+            if headless || !has_desktop_display() {
+                run_headless(&state, &rt);
                 Ok(())
             } else {
                 let handle = rt.handle().clone();
-                run_menubar(state, handle)
+                if let Err(err) = run_menubar(Arc::clone(&state), handle) {
+                    if cfg!(target_os = "macos") {
+                        return Err(err);
+                    }
+                    tracing::warn!(error = %err, "system tray unavailable; falling back to headless mode");
+                    run_headless(&state, &rt);
+                }
+                Ok(())
             }
         }
     }

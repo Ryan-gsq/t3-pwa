@@ -168,6 +168,9 @@ pub fn format_menu_labels(snap: &UiSnapshot, pair_code: &str) -> MenuDisplayLabe
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray-icon-32x32.rgba");
+
 #[cfg(any(target_os = "macos", test))]
 fn escape_applescript_string(s: &str) -> String {
     s.replace('\\', "\\\\")
@@ -176,12 +179,77 @@ fn escape_applescript_string(s: &str) -> String {
         .replace('\n', "\\n")
 }
 
-#[cfg(target_os = "macos")]
-pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> anyhow::Result<()> {
+#[cfg(any(target_os = "windows", test))]
+fn escape_powershell_single_quoted(s: &str) -> String {
+    s.replace('\'', "''")
+}
+
+fn copy_to_clipboard(text: &str) {
     use std::io::Write;
     use std::process::{Command, Stdio};
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(mut child) = Command::new("pbcopy").stdin(Stdio::piped()).spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(mut child) = Command::new("clip").stdin(Stdio::piped()).spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for (cmd, args) in [
+            ("wl-copy", &[][..]),
+            ("xclip", &["-selection", "clipboard"][..]),
+            ("xsel", &["--clipboard", "--input"][..]),
+        ] {
+            if let Ok(mut child) = Command::new(cmd).args(args).stdin(Stdio::piped()).spawn() {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                if child.wait().is_ok_and(|s| s.success()) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn open_url_in_browser(url: &str) {
+    use std::process::Command;
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").arg(url).status();
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("cmd").args(["/C", "start", "", url]).status();
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = Command::new("xdg-open").arg(url).status();
+    }
+}
+
+pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> anyhow::Result<()> {
     use tao::event::Event;
     use tao::event_loop::{ControlFlow, EventLoopBuilder};
+    #[cfg(target_os = "macos")]
     use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
     use tray_icon::TrayIconBuilder;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
@@ -192,11 +260,17 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
         MenuAction(tray_icon::menu::MenuId),
     }
 
+    #[cfg(target_os = "macos")]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    #[cfg(not(target_os = "macos"))]
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+
+    #[cfg(target_os = "macos")]
     event_loop.set_activation_policy(ActivationPolicy::Accessory);
+
     let proxy = event_loop.create_proxy();
 
-    // Forward state change notifications onto the macOS main event loop
+    // Forward state change notifications onto the native UI main event loop
     let mut ui_rx = state.subscribe_ui_updates();
     let refresh_proxy = proxy.clone();
     rt_handle.spawn(async move {
@@ -205,7 +279,7 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
         }
     });
 
-    // Forward menu clicks onto the macOS main event loop
+    // Forward menu clicks onto the native UI main event loop
     let menu_proxy = proxy.clone();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
         let _ = menu_proxy.send_event(UserEvent::MenuAction(event.id));
@@ -256,11 +330,22 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&act_quit);
 
-    let tray = TrayIconBuilder::new()
+    let mut tray_builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_title("T3")
-        .with_tooltip("t3-pwa: T3 Code Reverse Proxy & Web Push Companion")
-        .build()?;
+        .with_tooltip("t3-pwa: T3 Code Reverse Proxy & Web Push Companion");
+
+    #[cfg(target_os = "macos")]
+    {
+        tray_builder = tray_builder.with_title("T3");
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let icon = tray_icon::Icon::from_rgba(TRAY_ICON_RGBA.to_vec(), 32, 32)
+            .map_err(|e| anyhow::anyhow!("failed to build system tray icon: {e}"))?;
+        tray_builder = tray_builder.with_icon(icon);
+    }
+
+    let tray = tray_builder.build()?;
 
     let copy_id = act_copy_pair.id().clone();
     let rotate_id = act_rotate_pair.id().clone();
@@ -275,7 +360,13 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
 
     let apply_snapshot = move |snap: &UiSnapshot, pair_code: &str| {
         let labels = format_menu_labels(snap, pair_code);
+        #[cfg(target_os = "macos")]
         tray.set_title(Some(labels.tray_title));
+        #[cfg(not(target_os = "macos"))]
+        let _ = tray.set_tooltip(Some(format!(
+            "t3-pwa ({}) — {}",
+            labels.tray_title, labels.tasks
+        )));
         item_tasks.set_text(labels.tasks);
         item_proxy.set_text(labels.proxy);
         item_listener.set_text(labels.listener);
@@ -308,16 +399,7 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
                 UserEvent::MenuAction(id) => {
                     if id == copy_id {
                         let code = state.current_pairing_code();
-                        rt_handle.spawn_blocking(move || {
-                            if let Ok(mut child) =
-                                Command::new("pbcopy").stdin(Stdio::piped()).spawn()
-                            {
-                                if let Some(mut stdin) = child.stdin.take() {
-                                    let _ = stdin.write_all(code.as_bytes());
-                                }
-                                let _ = child.wait();
-                            }
-                        });
+                        rt_handle.spawn_blocking(move || copy_to_clipboard(&code));
                     } else if id == rotate_id {
                         let st = Arc::clone(&state);
                         rt_handle.spawn(async move {
@@ -335,7 +417,7 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
                                     "Cancel",
                                 ),
                             };
-                            if confirm_macos_dialog(title, msg, confirm, cancel).await {
+                            if confirm_native_dialog(title, msg, confirm, cancel).await {
                                 let _ = st.rotate_pairing_code();
                             }
                         });
@@ -357,7 +439,7 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
                                     "Cancel",
                                 ),
                             };
-                            if !confirm_macos_dialog(title, msg, confirm, cancel).await {
+                            if !confirm_native_dialog(title, msg, confirm, cancel).await {
                                 return;
                             }
                             match st.pair_via_local_t3_cli().await {
@@ -397,9 +479,7 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
                         });
                     } else if id == open_panel_id {
                         let url = state.config.local_panel_url();
-                        rt_handle.spawn_blocking(move || {
-                            let _ = Command::new("open").arg(url).status();
-                        });
+                        rt_handle.spawn_blocking(move || open_url_in_browser(&url));
                     } else if id == quit_id {
                         *control_flow = ControlFlow::Exit;
                     }
@@ -410,7 +490,12 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
 }
 
 #[cfg(target_os = "macos")]
-async fn confirm_macos_dialog(title: &str, message: &str, confirm_btn: &str, cancel_btn: &str) -> bool {
+async fn confirm_native_dialog(
+    title: &str,
+    message: &str,
+    confirm_btn: &str,
+    cancel_btn: &str,
+) -> bool {
     let expected_btn = confirm_btn.to_string();
     let escaped_title = escape_applescript_string(title);
     let escaped_message = escape_applescript_string(message);
@@ -436,12 +521,71 @@ async fn confirm_macos_dialog(title: &str, message: &str, confirm_btn: &str, can
     .unwrap_or(false)
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn run_menubar(
-    _state: Arc<AppState>,
-    _rt_handle: tokio::runtime::Handle,
-) -> anyhow::Result<()> {
-    anyhow::bail!("menu bar UI is only supported on macOS; use --headless on other platforms")
+#[cfg(target_os = "windows")]
+async fn confirm_native_dialog(
+    title: &str,
+    message: &str,
+    _confirm_btn: &str,
+    _cancel_btn: &str,
+) -> bool {
+    let escaped_title = escape_powershell_single_quoted(title);
+    let escaped_message = escape_powershell_single_quoted(message);
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms; \
+         $r = [System.Windows.Forms.MessageBox]::Show('{escaped_message}', '{escaped_title}', \
+         [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning); \
+         if ($r -eq [System.Windows.Forms.DialogResult]::Yes) {{ exit 0 }} else {{ exit 1 }}"
+    );
+
+    tokio::task::spawn_blocking(move || {
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+    .await
+    .unwrap_or(false)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn confirm_native_dialog(
+    title: &str,
+    message: &str,
+    confirm_btn: &str,
+    cancel_btn: &str,
+) -> bool {
+    let title = title.to_string();
+    let message = message.to_string();
+    let confirm_btn = confirm_btn.to_string();
+    let cancel_btn = cancel_btn.to_string();
+
+    tokio::task::spawn_blocking(move || {
+        if let Ok(status) = std::process::Command::new("zenity")
+            .args([
+                "--question",
+                "--title",
+                &title,
+                "--text",
+                &message,
+                "--ok-label",
+                &confirm_btn,
+                "--cancel-label",
+                &cancel_btn,
+            ])
+            .status()
+        {
+            return status.success();
+        }
+        if let Ok(status) = std::process::Command::new("kdialog")
+            .args(["--title", &title, "--warningyesno", &message])
+            .status()
+        {
+            return status.success();
+        }
+        true
+    })
+    .await
+    .unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -511,6 +655,7 @@ mod tests {
             escape_applescript_string("a\"b\\c\r\nd"),
             r#"a\"b\\c\r\nd"#
         );
+        assert_eq!(escape_powershell_single_quoted("it's ok"), "it''s ok");
     }
 
     #[test]

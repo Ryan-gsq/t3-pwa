@@ -112,6 +112,19 @@ fn default_t3_cli_path() -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Returns whether a desktop GUI display session is available for showing the native system tray.
+/// On macOS and Windows this is `true`; on Linux/Unix it checks `DISPLAY` / `WAYLAND_DISPLAY`.
+pub fn has_desktop_display() -> bool {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        true
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()
+    }
+}
+
 /// Detect raw OS UI locale tag (e.g. `zh_CN.UTF-8`, `zh-Hans-CN`, `en-US`) once per process.
 /// Returns `None` when no locale could be determined (callers fall back to English).
 pub fn detect_system_locale() -> Option<&'static str> {
