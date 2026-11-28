@@ -148,6 +148,11 @@ impl SecureStore {
             let mut f = opts.open(&tmp)?;
             f.write_all(content)?;
             f.sync_all()?;
+            drop(f);
+            #[cfg(windows)]
+            if path.exists() {
+                let _ = fs::remove_file(path);
+            }
             fs::rename(&tmp, path)?;
             #[cfg(unix)]
             {

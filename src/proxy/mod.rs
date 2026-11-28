@@ -95,11 +95,11 @@ async fn serve_panel_page() -> impl IntoResponse {
         .get_or_init(|| {
             format!(
                 r#"<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>T3 Code PWA 推送设置</title>
+  <title>T3 Code PWA</title>
   <style>body{{margin:0;background:#09090b;color:#f4f4f5;font-family:-apple-system,system-ui,sans-serif;}}</style>
 </head>
 <body>

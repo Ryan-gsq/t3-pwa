@@ -6,6 +6,91 @@ use std::fmt;
 const MAX_NOTIFICATION_TITLE_CHARS: usize = 120;
 const MAX_NOTIFICATION_DETAIL_CHARS: usize = 240;
 
+/// User-configured language preference (`auto`, `en`, or `zh`).
+/// Deserializes forgivingly so unknown strings fall back to `Auto`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LanguagePreference {
+    #[default]
+    Auto,
+    En,
+    Zh,
+}
+
+impl LanguagePreference {
+    pub fn parse_or_default(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "en" | "en-us" | "en-gb" | "english" => Self::En,
+            "zh" | "zh-cn" | "zh-tw" | "zh-hk" | "zh-hans" | "zh-hant" | "chinese" => Self::Zh,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::En => "en",
+            Self::Zh => "zh",
+        }
+    }
+
+    pub fn resolve(self, system_locale: Option<&str>) -> Language {
+        match self {
+            Self::Auto => system_locale
+                .map(Language::from_locale_str)
+                .unwrap_or(Language::En),
+            Self::En => Language::En,
+            Self::Zh => Language::Zh,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for LanguagePreference {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Ok(Self::parse_or_default(&raw))
+    }
+}
+
+/// Resolved UI & notification language (`en` or `zh`, defaulting to `en`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    Zh,
+}
+
+impl Language {
+    /// Resolve a locale identifier (e.g. `zh_CN.UTF-8`, `zh-Hans-CN`, `en_US`) to `Zh` or `En`.
+    /// Any non-Chinese or unrecognized locale defaults to `En`.
+    pub fn from_locale_str(raw: &str) -> Self {
+        let lower = raw.trim().to_ascii_lowercase();
+        if lower.starts_with("zh") {
+            Self::Zh
+        } else {
+            Self::En
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Zh => "zh",
+        }
+    }
+
+    pub fn bcp47(self) -> &'static str {
+        match self {
+            Self::En => "en-US",
+            Self::Zh => "zh-CN",
+        }
+    }
+}
+
 /// Web Push subscription transport mode.
 /// Deserializes forgivingly so legacy/unknown strings never break `state.json` loading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -235,14 +320,20 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
 }
 
 impl NotificationEvent {
-    pub fn title(&self) -> &'static str {
-        match self.kind {
-            NotificationKind::Completion => "任务已完成",
-            NotificationKind::ApprovalNeeded => "需要审批",
-            NotificationKind::InputNeeded => "需要输入",
-            NotificationKind::GuestRequest => "访客请求",
-            NotificationKind::Failed => "任务失败",
-            NotificationKind::UsageLimit => "达到用量限制",
+    pub fn title(&self, lang: Language) -> &'static str {
+        match (self.kind, lang) {
+            (NotificationKind::Completion, Language::Zh) => "任务已完成",
+            (NotificationKind::ApprovalNeeded, Language::Zh) => "需要审批",
+            (NotificationKind::InputNeeded, Language::Zh) => "需要输入",
+            (NotificationKind::GuestRequest, Language::Zh) => "访客请求",
+            (NotificationKind::Failed, Language::Zh) => "任务失败",
+            (NotificationKind::UsageLimit, Language::Zh) => "达到用量限制",
+            (NotificationKind::Completion, Language::En) => "Task Completed",
+            (NotificationKind::ApprovalNeeded, Language::En) => "Approval Required",
+            (NotificationKind::InputNeeded, Language::En) => "Input Needed",
+            (NotificationKind::GuestRequest, Language::En) => "Guest Request",
+            (NotificationKind::Failed, Language::En) => "Task Failed",
+            (NotificationKind::UsageLimit, Language::En) => "Usage Limit Reached",
         }
     }
 
@@ -605,6 +696,8 @@ pub struct UiSnapshot {
     pub counts: TaskCounts,
     pub subscription_count: usize,
     pub last_push_summary: Option<String>,
+    pub language_preference: LanguagePreference,
+    pub language: Language,
 }
 
 #[cfg(test)]

@@ -548,6 +548,7 @@ async fn end_to_end_ws_listener_dedupe_and_declarative_web_push() {
         upstream_url: format!("http://{t3_addr}"),
         data_dir: tmp_dir.clone(),
         use_keychain: false,
+        language: "zh".to_string(),
         status_overview_debounce_secs: 0,
         ..Default::default()
     };

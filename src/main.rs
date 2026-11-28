@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use t3_pwa::config::{AppConfig, build_probe_http_client};
+use t3_pwa::domain::{Language, LanguagePreference};
 use t3_pwa::listener::run_listener_loop;
 use t3_pwa::menubar::run_menubar;
 use t3_pwa::proxy::build_router;
@@ -41,6 +42,9 @@ enum Commands {
         /// Override upstream T3 Code base URL (e.g. http://127.0.0.1:3773)
         #[arg(long)]
         upstream: Option<String>,
+        /// Override UI & notification language (`auto`, `en`, or `zh`)
+        #[arg(long)]
+        language: Option<String>,
         /// Auto-pair with local T3 Code CLI (`t3 pair`) on startup if unpaired
         #[arg(long)]
         auto_pair: bool,
@@ -65,10 +69,15 @@ enum Commands {
     InitConfig,
 }
 
-fn confirm_replace_existing_pairing() -> Result<bool> {
-    print!(
-        "检测到已有 T3 Code 配对。继续将建立新连接并删除 T3 Code 中之前的旧 t3-pwa 配对，确认继续? [y/N]: "
-    );
+fn confirm_replace_existing_pairing(lang: Language) -> Result<bool> {
+    match lang {
+        Language::Zh => print!(
+            "检测到已有 T3 Code 配对。继续将建立新连接并删除 T3 Code 中之前的旧 t3-pwa 配对，确认继续? [y/N]: "
+        ),
+        Language::En => print!(
+            "Existing T3 Code pairing detected. Continuing will create a new pairing and revoke previous t3-pwa pairings. Continue? [y/N]: "
+        ),
+    }
     io::stdout().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
@@ -87,9 +96,10 @@ fn main() -> Result<()> {
     let mut config = AppConfig::load(cli.config.as_deref())?;
 
     let command = cli.command.unwrap_or(Commands::Run {
-        headless: false,
+        headless: !cfg!(target_os = "macos"),
         listen: None,
         upstream: None,
+        language: None,
         auto_pair: false,
     });
 
@@ -111,8 +121,11 @@ fn main() -> Result<()> {
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async {
                 let state = AppState::new(config)?;
-                if state.has_t3_access_token() && !yes && !confirm_replace_existing_pairing()? {
-                    println!("已取消刷新配对。");
+                if state.has_t3_access_token()
+                    && !yes
+                    && !confirm_replace_existing_pairing(state.effective_language())?
+                {
+                    println!("Pairing replacement cancelled.");
                     return Ok(());
                 }
                 if let Some(tok) = token {
@@ -175,6 +188,7 @@ fn main() -> Result<()> {
             headless,
             listen,
             upstream,
+            language,
             auto_pair,
         } => {
             if let Some(l) = listen {
@@ -182,6 +196,11 @@ fn main() -> Result<()> {
             }
             if let Some(u) = upstream {
                 config.upstream_url = u;
+            }
+            if let Some(lang) = language {
+                config.language = LanguagePreference::parse_or_default(&lang)
+                    .as_str()
+                    .to_string();
             }
             config.normalize_and_validate()?;
             let _ = config.save_default_if_missing(cli.config.as_deref());
@@ -193,6 +212,7 @@ fn main() -> Result<()> {
             info!(
                 listen = %state.config.listen_addr,
                 upstream = %state.config.upstream_url,
+                language = %state.effective_language().as_str(),
                 pairing_code = %state.current_pairing_code(),
                 "starting t3-pwa"
             );
@@ -227,10 +247,11 @@ fn main() -> Result<()> {
                 run_listener_loop(listener_state).await;
             });
 
-            if headless {
+            if headless || !cfg!(target_os = "macos") {
                 println!("t3-pwa running in headless mode");
                 println!("  Proxy        : http://{}", state.config.listen_addr);
                 println!("  Upstream     : {}", state.config.upstream_url);
+                println!("  Language     : {}", state.effective_language().as_str());
                 println!("  PWA PairCode : {}", state.current_pairing_code());
                 println!("  PWA Panel    : {}", state.config.local_panel_url());
                 rt.block_on(async {

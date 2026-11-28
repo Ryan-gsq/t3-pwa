@@ -1,7 +1,7 @@
 use crate::config::{
     DEFAULT_PUSH_SUBJECT, format_root_navigate_url, format_thread_navigate_url,
 };
-use crate::domain::{NotificationEvent, StoredSubscription, TaskCounts};
+use crate::domain::{Language, NotificationEvent, StoredSubscription, TaskCounts};
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce};
 use anyhow::{Context, Result};
@@ -66,6 +66,7 @@ impl DeclarativePushPayload {
     #[allow(clippy::too_many_arguments)]
     fn build(
         public_origin: &str,
+        lang: Language,
         title: String,
         body: String,
         navigate: String,
@@ -83,7 +84,7 @@ impl DeclarativePushPayload {
                 body: Some(body),
                 tag: Some(tag),
                 icon: Some(format!("{origin}{APPLE_TOUCH_ICON_PATH}")),
-                lang: Some("zh-CN".to_string()),
+                lang: Some(lang.bcp47().to_string()),
                 dir: Some("auto".to_string()),
                 silent,
                 data: Some(data),
@@ -97,6 +98,7 @@ impl DeclarativePushPayload {
         event: &NotificationEvent,
         public_origin: &str,
         environment_id: Option<&str>,
+        lang: Language,
     ) -> Self {
         let navigate = format_thread_navigate_url(public_origin, environment_id, &event.thread_id);
         let data = serde_json::json!({
@@ -108,7 +110,8 @@ impl DeclarativePushPayload {
         });
         Self::build(
             public_origin,
-            event.title().to_string(),
+            lang,
+            event.title(lang).to_string(),
             event.body(),
             navigate,
             format!("t3-{}", event.thread_id),
@@ -122,20 +125,40 @@ impl DeclarativePushPayload {
         public_origin: &str,
         counts: &TaskCounts,
         running_titles: &[String],
+        lang: Language,
     ) -> Self {
         let navigate = format_root_navigate_url(public_origin);
-        let title = if counts.running_count > 0 {
-            format!("T3 Code · {} 个任务运行中", counts.running_count)
-        } else if counts.pending_attention_count > 0 {
-            format!("T3 Code · {} 个待审批/输入", counts.pending_attention_count)
-        } else {
-            "T3 Code · 当前无运行任务".to_string()
+        let (title, summary) = match lang {
+            Language::Zh => {
+                let title = if counts.running_count > 0 {
+                    format!("T3 Code · {} 个任务运行中", counts.running_count)
+                } else if counts.pending_attention_count > 0 {
+                    format!("T3 Code · {} 个待审批/输入", counts.pending_attention_count)
+                } else {
+                    "T3 Code · 当前无运行任务".to_string()
+                };
+                let summary = format!(
+                    "运行中 {} · 待处理 {} · 失败 {}",
+                    counts.running_count, counts.pending_attention_count, counts.failed_count
+                );
+                (title, summary)
+            }
+            Language::En => {
+                let title = if counts.running_count > 0 {
+                    format!("T3 Code · {} running", counts.running_count)
+                } else if counts.pending_attention_count > 0 {
+                    format!("T3 Code · {} awaiting input", counts.pending_attention_count)
+                } else {
+                    "T3 Code · No running tasks".to_string()
+                };
+                let summary = format!(
+                    "Running {} · Attention {} · Failed {}",
+                    counts.running_count, counts.pending_attention_count, counts.failed_count
+                );
+                (title, summary)
+            }
         };
 
-        let summary = format!(
-            "运行中 {} · 待处理 {} · 失败 {}",
-            counts.running_count, counts.pending_attention_count, counts.failed_count
-        );
         let body = if running_titles.is_empty() {
             summary
         } else {
@@ -144,12 +167,24 @@ impl DeclarativePushPayload {
                 .take(2)
                 .map(|t| t.chars().take(24).collect::<String>())
                 .collect();
-            let suffix = if counts.running_count > preview.len() {
-                format!(" 等 {} 个", counts.running_count)
-            } else {
-                String::new()
-            };
-            format!("{summary}\n正在运行：{}{suffix}", preview.join("、"))
+            match lang {
+                Language::Zh => {
+                    let suffix = if counts.running_count > preview.len() {
+                        format!(" 等 {} 个", counts.running_count)
+                    } else {
+                        String::new()
+                    };
+                    format!("{summary}\n正在运行：{}{suffix}", preview.join("、"))
+                }
+                Language::En => {
+                    let suffix = if counts.running_count > preview.len() {
+                        format!(" +{} more", counts.running_count - preview.len())
+                    } else {
+                        String::new()
+                    };
+                    format!("{summary}\nRunning: {}{suffix}", preview.join(", "))
+                }
+            }
         };
 
         let data = serde_json::json!({
@@ -161,6 +196,7 @@ impl DeclarativePushPayload {
         });
         Self::build(
             public_origin,
+            lang,
             title,
             body,
             navigate,
@@ -171,8 +207,18 @@ impl DeclarativePushPayload {
         )
     }
 
-    pub fn test_notification(public_origin: &str, running_count: usize) -> Self {
+    pub fn test_notification(public_origin: &str, running_count: usize, lang: Language) -> Self {
         let navigate = format_root_navigate_url(public_origin);
+        let (title, body) = match lang {
+            Language::Zh => (
+                "T3 Code PWA 推送已就绪".to_string(),
+                format!("来自 t3-pwa 的测试通知（当前运行任务数：{running_count}）"),
+            ),
+            Language::En => (
+                "T3 Code PWA Push Ready".to_string(),
+                format!("Test notification from t3-pwa (running tasks: {running_count})"),
+            ),
+        };
         let data = serde_json::json!({
             "kind": "test",
             "runningCount": running_count,
@@ -180,8 +226,9 @@ impl DeclarativePushPayload {
         });
         Self::build(
             public_origin,
-            "T3 Code PWA 推送已就绪".to_string(),
-            format!("来自 Mac t3-pwa 的测试通知（当前运行任务数：{running_count}）"),
+            lang,
+            title,
+            body,
             navigate,
             "t3-pwa-test".to_string(),
             running_count,
@@ -771,6 +818,7 @@ mod tests {
             &event,
             "https://pwa.example.com",
             Some("81c02ac6-7523-4125-824d-f289290cc0f2"),
+            Language::Zh,
         );
 
         let prepared = build_push_request(

@@ -1,7 +1,8 @@
-use crate::config::{AppConfig, build_api_http_client};
+use crate::config::{AppConfig, build_api_http_client, detect_system_locale};
 use crate::domain::{
-    ListenerDiagnostics, ListenerPhase, PairingError, PairingOutcome, PublicSubscriptionSummary,
-    StoredSubscription, SubscriptionMode, T3Token, TaskCounts, UiSnapshot,
+    Language, LanguagePreference, ListenerDiagnostics, ListenerPhase, PairingError, PairingOutcome,
+    PublicSubscriptionSummary, StoredSubscription, SubscriptionMode, T3Token, TaskCounts,
+    UiSnapshot,
 };
 use crate::storage::{SecureStore, constant_time_code_eq, generate_pairing_code};
 use crate::t3::{T3_PWA_CLIENT_LABEL, T3Client, mint_local_t3_pairing_token};
@@ -32,6 +33,7 @@ struct PairingState {
 /// - lock poisoning is handled in one place
 pub struct AppState {
     pub config: AppConfig,
+    language_preference: RwLock<LanguagePreference>,
     http: reqwest::Client,
     store: Mutex<SecureStore>,
     vapid: VapidKeyPair,
@@ -80,8 +82,11 @@ impl AppState {
             .clone()
             .or_else(|| store.get_t3_access_token().map(|t| t.access_token));
 
+        let initial_language_pref = LanguagePreference::parse_or_default(&config.language);
+
         Ok(Arc::new(Self {
             config,
+            language_preference: RwLock::new(initial_language_pref),
             http,
             store: Mutex::new(store),
             vapid,
@@ -105,6 +110,28 @@ impl AppState {
 
     pub fn vapid_public_key_b64(&self) -> String {
         self.vapid.public_b64()
+    }
+
+    pub fn language_preference(&self) -> LanguagePreference {
+        *read_unpoison(&self.language_preference)
+    }
+
+    pub fn effective_language(&self) -> Language {
+        self.language_preference().resolve(detect_system_locale())
+    }
+
+    /// Update the host language preference (`auto` | `en` | `zh`) at runtime and persist to `config.toml`.
+    pub fn set_language_preference(
+        &self,
+        pref: LanguagePreference,
+        config_path: Option<&std::path::Path>,
+    ) -> Result<Language> {
+        let mut updated_cfg = self.config.clone();
+        updated_cfg.language = pref.as_str().to_string();
+        updated_cfg.save(config_path)?;
+        *write_unpoison(&self.language_preference) = pref;
+        self.notify_ui();
+        Ok(pref.resolve(detect_system_locale()))
     }
 
     // --- T3 Upstream Token (SSOT: env override -> store + lock-free read cache) ---
@@ -402,6 +429,7 @@ impl AppState {
 
     pub fn ui_snapshot(&self) -> UiSnapshot {
         let sub_count = lock_unpoison(&self.store).subscriptions().len();
+        let language_preference = self.language_preference();
         UiSnapshot {
             proxy_listen_addr: self.config.listen_addr.clone(),
             upstream_url: self.config.upstream_url.clone(),
@@ -409,6 +437,8 @@ impl AppState {
             counts: *read_unpoison(&self.counts),
             subscription_count: sub_count,
             last_push_summary: read_unpoison(&self.last_push_summary).clone(),
+            language_preference,
+            language: language_preference.resolve(detect_system_locale()),
         }
     }
 
@@ -474,12 +504,14 @@ impl AppState {
 
     pub async fn send_test_push(&self) -> Result<PushDispatchReport> {
         let running = read_unpoison(&self.counts).running_count;
-        self.dispatch_push(
-            &self.http,
-            "T3 Code PWA 推送已就绪",
-            "high",
-            move |origin| DeclarativePushPayload::test_notification(origin, running),
-        )
+        let lang = self.effective_language();
+        let title_summary = match lang {
+            Language::Zh => "T3 Code PWA 推送已就绪",
+            Language::En => "T3 Code PWA Push Ready",
+        };
+        self.dispatch_push(&self.http, title_summary, "high", move |origin| {
+            DeclarativePushPayload::test_notification(origin, running, lang)
+        })
         .await
     }
 }
@@ -590,6 +622,34 @@ mod tests {
             state.verify_pairing_code("ABCD-1234"),
             Err(PairingError::LockedOut { .. })
         ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn language_preference_persists_to_config_and_resolves_english_by_default() {
+        let (state, dir) = test_state(None);
+        let cfg_path = dir.join("config.toml");
+
+        assert_eq!(
+            LanguagePreference::Auto.resolve(Some("zh_CN.UTF-8")),
+            Language::Zh
+        );
+        assert_eq!(
+            LanguagePreference::Auto.resolve(Some("ja_JP.UTF-8")),
+            Language::En
+        );
+        assert_eq!(LanguagePreference::Auto.resolve(None), Language::En);
+
+        let resolved = state
+            .set_language_preference(LanguagePreference::En, Some(&cfg_path))
+            .unwrap();
+        assert_eq!(resolved, Language::En);
+        assert_eq!(state.language_preference(), LanguagePreference::En);
+        assert_eq!(state.ui_snapshot().language, Language::En);
+
+        let reloaded = AppConfig::load_with_env(Some(&cfg_path), |_| None).unwrap();
+        assert_eq!(reloaded.language, "en");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

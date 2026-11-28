@@ -11,14 +11,183 @@
     desktopSettings: '/desktop-settings',
     vapidPublicKey: '/vapid-public-key',
     subscriptions: '/subscriptions',
-    testPush: '/test-push',
   };
   const SW_URL = '/_t3pwa/sw.js';
   const PANEL_PATH = '/_t3pwa/panel';
   const HIDE_KEY = 't3pwa:fab-hidden:v1';
   const SUB_ID_KEY = 't3pwa:subscription-id:v1';
+  const SUB_ORIGIN_KEY = 't3pwa:subscription-origin:v1';
+  const SUB_ENDPOINT_KEY = 't3pwa:subscription-endpoint:v1';
+  const OPT_OUT_KEY = 't3pwa:push-opt-out:v1';
   const POS_KEY = 't3pwa:fab-pos:v1';
+  const LANG_OVERRIDE_KEY = 't3pwa:lang:v1';
   const AUTO_DOCK_MS = 3200;
+
+  const I18N = {
+    en: {
+      panelTitle: 'T3 Code PWA',
+      close: 'Close',
+      langAuto: 'Auto',
+      langAutoTitle: 'Follow host language',
+      fabPush: 'Push',
+      fabOffline: 'Offline',
+      fabAttention: (n) => `Needs ${n}`,
+      fabRunning: (n) => `Running ${n}`,
+      fabReady: 'Ready',
+      connectFailed: 'Connection failed',
+      statusRefreshFailed: 'Failed to refresh status',
+      autoConnectFailed: 'Auto-connect failed',
+      unableToReachProxy: 'Unable to reach local proxy',
+      retryConnect: 'Retry Connection',
+      pairIntro: 'Enter the pairing code shown in the desktop <b>T3 PWA</b> menu bar.',
+      pairPlaceholder: 'Pair code (e.g. ABCD-1234)',
+      pairSubmit: 'Pair & Continue',
+      hideFabTemporarily: 'Hide Floating Button',
+      enterPairCodeFirst: 'Please enter the pairing code first',
+      pairSuccess: 'Paired successfully',
+      statusLoadFailed: (msg) => `Failed to load status: ${msg}`,
+      pleaseRetry: 'Please retry',
+      pairFailed: (msg) => `Pairing failed: ${msg}`,
+      hostConnected: 'Host Connected',
+      hostDisconnected: 'Host Disconnected',
+      phaseUnpaired: 'Unpaired',
+      phaseConnecting: 'Connecting',
+      phaseSyncing: 'Syncing',
+      phaseConnected: 'Host Connected',
+      phaseReconnecting: 'Reconnecting',
+      phaseError: 'Error',
+      refreshStatus: 'Refresh status',
+      metricRunning: 'Running',
+      metricAttention: 'Attention',
+      metricDevices: 'Devices',
+      channelLabel: 'Channel',
+      modeDeclarative: 'Declarative Push',
+      modeSw: 'SW Fallback',
+      modeUnsupported: 'Unavailable',
+      permLabel: 'Permission',
+      permGranted: 'Allowed',
+      permDenied: 'Denied',
+      permDefault: 'Not set',
+      permUnsupported: 'Unsupported',
+      iosHomeScreenNotice: 'On iOS, tap Safari Share → Add to Home Screen, then open from the Home Screen icon to enable Web Push.',
+      pushTitle: 'Push Notifications',
+      pushDescOn: 'Enabled · Alerts on completion or approval needed',
+      pushDescDenied: 'Permission denied in system settings',
+      pushDescHomeScreen: 'Add to Home Screen first to enable notifications',
+      pushDescUnsupported: 'Web Push is not supported in this browser',
+      pushDescOff: 'Disabled · Turn on to receive push alerts on this device',
+      syncDeskTitle: 'Sync Desktop T3 Code Settings',
+      syncDeskDesc: 'Mirror desktop theme and UI preferences to this device',
+      hideFab: 'Hide Floating Button',
+      footnote: 'Drag pill to dock on either edge. Visit <span class="mono">/_t3pwa/panel</span> anytime to restore.',
+      pushDisabledOk: 'Push notifications disabled for this device',
+      pushDisableFailed: (msg) => `Failed to disable push: ${msg}`,
+      permNotGranted: (p) => `Notification permission not granted (${p})`,
+      permDeniedErr: 'Notification permission is denied in system settings',
+      pushUnsupportedErr: 'Web Push is not supported in this browser',
+      pushEnabledOk: (mode) => `Push notifications enabled (${mode})`,
+      pushEnableFailed: (msg) => `Failed to enable push: ${msg}`,
+      desktopSettingsEmpty: 'Desktop settings payload is empty',
+      desktopSettingsSynced: 'Desktop T3 Code settings synced. Reloading...',
+      desktopSettingsFailed: (msg) => `Failed to sync desktop settings: ${msg}`,
+    },
+    zh: {
+      panelTitle: 'T3 Code PWA 助手',
+      close: '关闭',
+      langAuto: '自动',
+      langAutoTitle: '跟随主机语言',
+      fabPush: '推送',
+      fabOffline: '离线',
+      fabAttention: (n) => `待处理 ${n}`,
+      fabRunning: (n) => `运行 ${n}`,
+      fabReady: '已就绪',
+      connectFailed: '连接失败',
+      statusRefreshFailed: '状态刷新失败',
+      autoConnectFailed: '自动连接失败',
+      unableToReachProxy: '无法连接本机代理',
+      retryConnect: '重试连接',
+      pairIntro: '首次使用需输入主机端 <b>T3 PWA</b> 菜单栏显示的配对码。',
+      pairPlaceholder: '输入配对码 (如 ABCD-1234)',
+      pairSubmit: '配对并继续',
+      hideFabTemporarily: '暂时隐藏悬浮按钮',
+      enterPairCodeFirst: '请先输入配对码',
+      pairSuccess: '配对成功',
+      statusLoadFailed: (msg) => `状态加载失败：${msg}`,
+      pleaseRetry: '请重试',
+      pairFailed: (msg) => `配对失败：${msg}`,
+      hostConnected: '主机已连接',
+      hostDisconnected: '主机未连接',
+      phaseUnpaired: '未配对',
+      phaseConnecting: '连接中',
+      phaseSyncing: '同步中',
+      phaseConnected: '主机已连接',
+      phaseReconnecting: '重连中',
+      phaseError: '连接异常',
+      refreshStatus: '刷新状态',
+      metricRunning: '运行中',
+      metricAttention: '待处理',
+      metricDevices: '已订阅设备',
+      channelLabel: '通道',
+      modeDeclarative: '声明式 Web Push',
+      modeSw: 'SW 兼容后备',
+      modeUnsupported: '未就绪',
+      permLabel: '权限',
+      permGranted: '已允许',
+      permDenied: '已拒绝',
+      permDefault: '未授权',
+      permUnsupported: '不支持',
+      iosHomeScreenNotice: 'iOS 需先点击 Safari 底部「分享 → 添加到主屏幕」，再从主屏幕图标打开此页面才能开启 Web Push。',
+      pushTitle: '本机推送通知',
+      pushDescOn: '已开启 · 任务完成或待审批时推送提醒',
+      pushDescDenied: '通知权限已被系统拒绝，请在系统设置中开启',
+      pushDescHomeScreen: '需先添加到主屏幕后再开启通知',
+      pushDescUnsupported: '当前浏览器环境暂不支持 Web Push',
+      pushDescOff: '未开启 · 打开开关以接收本机推送提醒',
+      syncDeskTitle: '同步桌面端 T3 Code 配置',
+      syncDeskDesc: '将桌面端的主题与界面设置同步到本机',
+      hideFab: '隐藏悬浮按钮',
+      footnote: '悬浮胶囊可拖动贴边；隐藏后访问 <span class="mono">/_t3pwa/panel</span> 可随时恢复。',
+      pushDisabledOk: '已关闭本机推送通知',
+      pushDisableFailed: (msg) => `关闭推送失败：${msg}`,
+      permNotGranted: (p) => `通知权限未授予 (${p})`,
+      permDeniedErr: '通知权限已被系统拒绝，请到系统设置中开启',
+      pushUnsupportedErr: '当前环境不支持 Web Push',
+      pushEnabledOk: (mode) => `已开启本机推送通知 (${mode})`,
+      pushEnableFailed: (msg) => `开启推送失败：${msg}`,
+      desktopSettingsEmpty: '桌面端配置内容为空',
+      desktopSettingsSynced: '桌面端 T3 Code 配置已同步，正在刷新页面生效...',
+      desktopSettingsFailed: (msg) => `同步桌面端配置失败：${msg}`,
+    },
+  };
+
+  const normalizeLang = (raw) => {
+    const v = String(raw || '').trim().toLowerCase();
+    if (v.startsWith('zh')) return 'zh';
+    if (v.startsWith('en')) return 'en';
+    return null;
+  };
+
+  const loadLangOverride = () => {
+    try {
+      return normalizeLang(localStorage.getItem(LANG_OVERRIDE_KEY));
+    } catch {
+      return null;
+    }
+  };
+
+  const saveLangOverride = (lang) => {
+    try {
+      if (lang === 'en' || lang === 'zh') {
+        localStorage.setItem(LANG_OVERRIDE_KEY, lang);
+      } else {
+        localStorage.removeItem(LANG_OVERRIDE_KEY);
+      }
+    } catch {}
+  };
+
+  const detectBrowserLang = () => (
+    String(navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+  );
 
   const escapeHtml = (value) => String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -202,40 +371,269 @@
           pointer-events: auto;
           position: fixed;
           inset: 0;
-          background: rgba(0,0,0,0.45);
+          background: rgba(0,0,0,0.52);
+          backdrop-filter: blur(4px);
+          -webkit-backdrop-filter: blur(4px);
           display: none;
           align-items: flex-end;
           justify-content: center;
-          padding: 16px 16px max(18px, env(safe-area-inset-bottom));
+          padding: 16px 14px max(18px, env(safe-area-inset-bottom));
         }
         .backdrop.open { display: flex; }
         .sheet {
           width: 100%;
-          max-width: 420px;
-          background: #18181b;
+          max-width: 412px;
+          background: rgba(24,24,27,0.97);
           color: #f4f4f5;
-          border: 1px solid rgba(255,255,255,0.12);
-          border-radius: 18px;
-          padding: 16px;
-          box-shadow: 0 18px 50px rgba(0,0,0,0.5);
+          border: 1px solid rgba(255,255,255,0.11);
+          border-radius: 22px;
+          padding: 10px 16px 16px;
+          box-shadow: 0 22px 60px rgba(0,0,0,0.58);
           box-sizing: border-box;
         }
-        .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-        .title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-        .close {
-          background: rgba(255,255,255,0.08); border: none; color: #d4d4d8;
-          width: 28px; height: 28px; border-radius: 999px; font-size: 16px; cursor: pointer;
+        .grabber {
+          width: 36px;
+          height: 4px;
+          border-radius: 999px;
+          background: rgba(255,255,255,0.18);
+          margin: 0 auto 12px;
         }
+        .hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+        .hdr-actions { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .title { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .lang-seg {
+          display: inline-flex;
+          align-items: center;
+          background: rgba(255,255,255,0.06);
+          border: 1px solid rgba(255,255,255,0.09);
+          border-radius: 999px;
+          padding: 2px;
+          gap: 1px;
+        }
+        .lang-opt {
+          border: none;
+          background: transparent;
+          color: #a1a1aa;
+          font-size: 11px;
+          font-weight: 600;
+          padding: 3px 7px;
+          border-radius: 999px;
+          cursor: pointer;
+          line-height: 1.2;
+          transition: background 0.15s ease, color 0.15s ease;
+        }
+        .lang-opt:hover { color: #f4f4f5; }
+        .lang-opt.active { background: rgba(255,255,255,0.16); color: #fafafa; }
+        .close {
+          background: rgba(255,255,255,0.08);
+          border: none;
+          color: #a1a1aa;
+          width: 28px;
+          height: 28px;
+          border-radius: 999px;
+          font-size: 17px;
+          line-height: 1;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          transition: background 0.15s ease, color 0.15s ease;
+        }
+        .close:hover { background: rgba(255,255,255,0.14); color: #f4f4f5; }
         .card {
           background: rgba(255,255,255,0.04);
           border: 1px solid rgba(255,255,255,0.08);
-          border-radius: 12px;
-          padding: 10px 12px;
-          margin-bottom: 10px;
+          border-radius: 14px;
+          padding: 12px;
+          margin-bottom: 12px;
           font-size: 12.5px;
           line-height: 1.5;
         }
-        .row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+        .status-card {
+          background: linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.025));
+          border: 1px solid rgba(255,255,255,0.09);
+          border-radius: 16px;
+          padding: 12px 14px;
+          margin-bottom: 12px;
+        }
+        .status-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          margin-bottom: 12px;
+        }
+        .conn-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          font-size: 12.5px;
+          font-weight: 600;
+          color: #e4e4e7;
+        }
+        .icon-btn {
+          width: 28px;
+          height: 28px;
+          border-radius: 8px;
+          border: 1px solid rgba(255,255,255,0.09);
+          background: rgba(255,255,255,0.06);
+          color: #d4d4d8;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          padding: 0;
+          transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+        }
+        .icon-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+        .icon-btn:active { transform: scale(0.94); }
+        .icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .icon-btn.spinning svg { animation: t3spin 0.7s linear infinite; }
+        @keyframes t3spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .metrics {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 8px;
+          margin-bottom: 11px;
+        }
+        .metric {
+          background: rgba(0,0,0,0.24);
+          border: 1px solid rgba(255,255,255,0.06);
+          border-radius: 11px;
+          padding: 9px 8px;
+          text-align: center;
+        }
+        .metric-val {
+          font-size: 19px;
+          font-weight: 700;
+          line-height: 1.15;
+          font-variant-numeric: tabular-nums;
+          color: #f4f4f5;
+        }
+        .metric-val.running { color: #38bdf8; }
+        .metric-val.warn { color: #fbbf24; }
+        .metric-lbl {
+          font-size: 11px;
+          color: #a1a1aa;
+          margin-top: 3px;
+        }
+        .meta-strip {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding-top: 9px;
+          border-top: 1px solid rgba(255,255,255,0.07);
+          font-size: 11.5px;
+          color: #a1a1aa;
+        }
+        .meta-item { display: inline-flex; align-items: center; gap: 5px; }
+        .meta-val { color: #e4e4e7; font-weight: 500; }
+        .meta-val.ok { color: #86efac; }
+        .meta-val.err { color: #fca5a5; }
+        .notice-warn {
+          background: rgba(245,158,11,0.12);
+          border: 1px solid rgba(245,158,11,0.28);
+          color: #fde68a;
+          border-radius: 12px;
+          padding: 10px 12px;
+          margin-bottom: 12px;
+          font-size: 12px;
+          line-height: 1.5;
+        }
+        .action-group {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          margin-bottom: 12px;
+        }
+        .action-row {
+          width: 100%;
+          box-sizing: border-box;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 12px;
+          border-radius: 14px;
+          border: 1px solid rgba(255,255,255,0.09);
+          background: rgba(255,255,255,0.045);
+          color: #f4f4f5;
+          text-align: left;
+          cursor: pointer;
+          transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+        }
+        .action-row:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.15); }
+        .action-row:active { transform: scale(0.99); }
+        .action-row:disabled { opacity: 0.52; cursor: not-allowed; transform: none; }
+        .action-icon {
+          width: 36px;
+          height: 36px;
+          border-radius: 10px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .action-icon.push-on { background: rgba(34,197,94,0.16); color: #4ade80; }
+        .action-icon.push-off { background: rgba(59,130,246,0.16); color: #60a5fa; }
+        .action-icon.sync { background: linear-gradient(135deg, rgba(99,102,241,0.26), rgba(6,182,212,0.26)); color: #67e8f9; }
+        .action-body { flex: 1; min-width: 0; }
+        .action-title { font-size: 13.5px; font-weight: 600; color: #fafafa; line-height: 1.3; }
+        .action-desc { font-size: 11.5px; color: #a1a1aa; margin-top: 2px; line-height: 1.35; }
+        .action-trail { color: #71717a; flex-shrink: 0; display: inline-flex; align-items: center; }
+        .switch {
+          width: 44px;
+          height: 26px;
+          border-radius: 999px;
+          background: rgba(255,255,255,0.16);
+          padding: 3px;
+          box-sizing: border-box;
+          display: inline-flex;
+          align-items: center;
+          flex-shrink: 0;
+          transition: background 0.2s ease;
+        }
+        .switch.on { background: #22c55e; }
+        .switch-thumb {
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          background: #fff;
+          box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+          transform: translateX(0);
+          transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .switch.on .switch-thumb { transform: translateX(18px); }
+        .footer-bar {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
+          padding-top: 2px;
+        }
+        .ghost-btn {
+          width: 100%;
+          padding: 9px 12px;
+          border-radius: 11px;
+          border: 1px solid rgba(255,255,255,0.08);
+          background: rgba(255,255,255,0.03);
+          color: #a1a1aa;
+          font-size: 12.5px;
+          font-weight: 500;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          cursor: pointer;
+          transition: background 0.15s ease, color 0.15s ease;
+        }
+        .ghost-btn:hover { background: rgba(255,255,255,0.08); color: #e4e4e7; }
+        .footnote {
+          font-size: 11px;
+          color: #71717a;
+          text-align: center;
+          line-height: 1.45;
+        }
         .muted { color: #a1a1aa; }
         .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
         .input {
@@ -253,7 +651,7 @@
         .btn {
           width: 100%;
           padding: 10px 14px;
-          border-radius: 10px;
+          border-radius: 11px;
           border: none;
           font-size: 13.5px;
           font-weight: 600;
@@ -263,12 +661,8 @@
           color: #fff;
         }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .btn.accent { background: linear-gradient(135deg, #6366f1, #06b6d4); color: #fff; }
-        .btn.secondary { background: rgba(255,255,255,0.1); color: #f4f4f5; }
-        .btn.danger { background: rgba(239,68,68,0.18); color: #fca5a5; }
-        .btn-row { display: flex; gap: 8px; }
-        .btn-row .btn { flex: 1; }
-        .msg { font-size: 12px; margin-top: 6px; padding: 8px 10px; border-radius: 8px; display: none; }
+        .btn.secondary { background: rgba(255,255,255,0.09); color: #f4f4f5; }
+        .msg { font-size: 12px; margin-top: 10px; padding: 9px 11px; border-radius: 10px; display: none; line-height: 1.4; }
         .msg.show { display: block; }
         .msg.info { background: rgba(59,130,246,0.15); color: #93c5fd; }
         .msg.ok { background: rgba(34,197,94,0.15); color: #86efac; }
@@ -280,10 +674,18 @@
         <span class="label-mini" id="fabMini"></span>
       </button>
       <div class="backdrop" id="backdrop">
-        <div class="sheet" role="dialog" aria-label="T3 Code PWA 助手">
+        <div class="sheet" id="sheet" role="dialog" aria-label="T3 Code PWA">
+          <div class="grabber" aria-hidden="true"></div>
           <div class="hdr">
-            <div class="title">T3 Code PWA 助手</div>
-            <button class="close" id="closeBtn" type="button" aria-label="关闭">×</button>
+            <div class="title" id="sheetTitle">T3 Code PWA</div>
+            <div class="hdr-actions">
+              <div class="lang-seg" id="langSeg" role="group" aria-label="Language">
+                <button class="lang-opt" type="button" data-lang="host" id="langAutoBtn">Auto</button>
+                <button class="lang-opt" type="button" data-lang="en">EN</button>
+                <button class="lang-opt" type="button" data-lang="zh">中</button>
+              </div>
+              <button class="close" id="closeBtn" type="button" aria-label="Close">×</button>
+            </div>
           </div>
           <div id="content"></div>
           <div class="msg" id="feedback"></div>
@@ -296,6 +698,10 @@
     const fabText = shadow.getElementById('fabText');
     const fabMini = shadow.getElementById('fabMini');
     const backdrop = shadow.getElementById('backdrop');
+    const sheet = shadow.getElementById('sheet');
+    const sheetTitle = shadow.getElementById('sheetTitle');
+    const langSeg = shadow.getElementById('langSeg');
+    const langAutoBtn = shadow.getElementById('langAutoBtn');
     const closeBtn = shadow.getElementById('closeBtn');
     const content = shadow.getElementById('content');
     const feedback = shadow.getElementById('feedback');
@@ -406,8 +812,40 @@
       status: null,
       connectError: null,
       subscriptionId: localStorage.getItem(SUB_ID_KEY) || null,
+      hostLanguage: null,
+      langOverride: loadLangOverride(),
       busy: false,
     };
+
+    const effectiveLang = () => (
+      state.langOverride || state.hostLanguage || detectBrowserLang() || 'en'
+    );
+
+    const t = () => I18N[effectiveLang()] || I18N.en;
+
+    const syncHeaderChrome = () => {
+      const tr = t();
+      sheetTitle.textContent = tr.panelTitle;
+      sheet.setAttribute('aria-label', tr.panelTitle);
+      closeBtn.setAttribute('aria-label', tr.close);
+      langAutoBtn.textContent = tr.langAuto;
+      langAutoBtn.title = tr.langAutoTitle;
+      const activeMode = state.langOverride || 'host';
+      for (const btn of langSeg.querySelectorAll('.lang-opt')) {
+        btn.classList.toggle('active', btn.dataset.lang === activeMode);
+      }
+    };
+
+    for (const btn of langSeg.querySelectorAll('.lang-opt')) {
+      btn.onclick = async () => {
+        const next = btn.dataset.lang === 'host' ? null : btn.dataset.lang;
+        state.langOverride = next;
+        saveLangOverride(next);
+        syncHeaderChrome();
+        updateFab();
+        await render();
+      };
+    }
 
     const showFeedback = (kind, text) => {
       feedback.className = `msg show ${kind}`;
@@ -432,9 +870,10 @@
     };
 
     const updateFab = () => {
+      const tr = t();
       if (!state.authenticated || !state.status) {
         fabDot.className = 'dot';
-        fabText.textContent = '推送';
+        fabText.textContent = tr.fabPush;
         fabMini.textContent = '';
         return;
       }
@@ -443,19 +882,19 @@
       const connected = state.status.listenerConnected;
       if (!connected) {
         fabDot.className = 'dot err';
-        fabText.textContent = '离线';
+        fabText.textContent = tr.fabOffline;
         fabMini.textContent = '';
       } else if (attention > 0) {
         fabDot.className = 'dot warn';
-        fabText.textContent = `待处理 ${attention}`;
+        fabText.textContent = tr.fabAttention(attention);
         fabMini.textContent = `!${attention}`;
       } else if (running > 0) {
         fabDot.className = 'dot running';
-        fabText.textContent = `运行 ${running}`;
+        fabText.textContent = tr.fabRunning(running);
         fabMini.textContent = String(running);
       } else {
         fabDot.className = 'dot ok';
-        fabText.textContent = '已就绪';
+        fabText.textContent = tr.fabReady;
         fabMini.textContent = '';
       }
     };
@@ -474,6 +913,66 @@
     };
 
     let refreshInFlight = null;
+    let autoSyncAttemptedKey = null;
+
+    const persistSubscriptionMeta = (savedId, endpoint) => {
+      if (savedId) {
+        state.subscriptionId = savedId;
+        localStorage.setItem(SUB_ID_KEY, savedId);
+      }
+      localStorage.setItem(SUB_ORIGIN_KEY, location.origin);
+      if (endpoint) localStorage.setItem(SUB_ENDPOINT_KEY, endpoint);
+      localStorage.removeItem(OPT_OUT_KEY);
+    };
+
+    const clearSubscriptionMeta = () => {
+      state.subscriptionId = null;
+      localStorage.removeItem(SUB_ID_KEY);
+      localStorage.removeItem(SUB_ORIGIN_KEY);
+      localStorage.removeItem(SUB_ENDPOINT_KEY);
+    };
+
+    const syncSubscriptionToBackend = async (sub, caps, mode) => {
+      const deviceLabel = `${caps.isIOS ? 'iOS' : 'Web'} ${caps.isStandalone ? 'PWA' : 'Browser'} (${mode})`;
+      const saved = await apiFetch(ROUTES.subscriptions, {
+        method: 'POST',
+        body: JSON.stringify({
+          subscription: sub.toJSON(),
+          mode,
+          deviceLabel,
+        }),
+      });
+      persistSubscriptionMeta(saved?.id || state.subscriptionId, sub.endpoint);
+      return saved;
+    };
+
+    const autoSyncSubscriptionIfNeeded = async () => {
+      if (!state.authenticated || localStorage.getItem(OPT_OUT_KEY) === '1') return;
+      const caps = detectCapabilities();
+      if (caps.preferredMode === 'unsupported') return;
+      if (caps.hasNotification && Notification.permission !== 'granted') return;
+      const existingSub = await getExistingSubscription(caps);
+      if (!existingSub) return;
+
+      const savedOrigin = localStorage.getItem(SUB_ORIGIN_KEY);
+      const savedEndpoint = localStorage.getItem(SUB_ENDPOINT_KEY);
+      const backendEmpty = Number(state.status?.subscriptionCount ?? 0) === 0;
+      const needsSync =
+        savedOrigin !== location.origin ||
+        savedEndpoint !== existingSub.endpoint ||
+        !state.subscriptionId ||
+        backendEmpty;
+
+      const attemptKey = `${location.origin}|${existingSub.endpoint}|${backendEmpty ? '0' : '1'}`;
+      if (!needsSync || autoSyncAttemptedKey === attemptKey) return;
+      autoSyncAttemptedKey = attemptKey;
+
+      try {
+        const mode = caps.hasWindowPush ? 'declarative' : 'service-worker';
+        await syncSubscriptionToBackend(existingSub, caps, mode);
+        state.status = await apiFetch(ROUTES.status);
+      } catch {}
+    };
 
     const refreshStatus = () => {
       if (refreshInFlight) return refreshInFlight;
@@ -481,6 +980,9 @@
         state.connectError = null;
         try {
           const session = await apiFetch(ROUTES.session);
+          if (normalizeLang(session?.language)) {
+            state.hostLanguage = normalizeLang(session.language);
+          }
           state.autoPair = session?.autoPair !== false;
           state.authenticated = Boolean(session?.authenticated);
           if (!state.authenticated && state.autoPair) {
@@ -489,17 +991,22 @@
           }
           if (state.authenticated) {
             state.status = await apiFetch(ROUTES.status);
+            if (normalizeLang(state.status?.language)) {
+              state.hostLanguage = normalizeLang(state.status.language);
+            }
+            await autoSyncSubscriptionIfNeeded();
             await updateLocalBadge(state.status?.runningCount || 0);
           } else {
             state.status = null;
           }
         } catch (err) {
-          state.connectError = err?.message || '连接失败';
+          state.connectError = err?.message || t().connectFailed;
           if (err?.status === 401) {
             state.authenticated = false;
             state.status = null;
           }
         }
+        syncHeaderChrome();
         updateFab();
       })().finally(() => {
         refreshInFlight = null;
@@ -507,13 +1014,27 @@
       return refreshInFlight;
     };
 
+    const formatListenerPhase = (phase, connected, tr) => {
+      if (connected) return tr.phaseConnected;
+      switch (phase) {
+        case 'unpaired': return tr.phaseUnpaired;
+        case 'connecting': return tr.phaseConnecting;
+        case 'syncing': return tr.phaseSyncing;
+        case 'reconnecting': return tr.phaseReconnecting;
+        case 'error': return tr.phaseError;
+        default: return tr.hostDisconnected;
+      }
+    };
+
     const render = async () => {
+      syncHeaderChrome();
+      const tr = t();
       const caps = detectCapabilities();
       if ((!state.authenticated && state.autoPair) || (state.authenticated && !state.status && state.connectError)) {
-        const heading = state.authenticated ? '状态刷新失败' : '自动连接失败';
+        const heading = state.authenticated ? tr.statusRefreshFailed : tr.autoConnectFailed;
         content.innerHTML = `
-          <div class="card">${heading}：${escapeHtml(state.connectError || '无法连接本机代理')}</div>
-          <button class="btn" id="retryAutoPairBtn" type="button">重试连接</button>
+          <div class="card">${escapeHtml(heading)}: ${escapeHtml(state.connectError || tr.unableToReachProxy)}</div>
+          <button class="btn" id="retryAutoPairBtn" type="button">${escapeHtml(tr.retryConnect)}</button>
         `;
         const retryBtn = shadow.getElementById('retryAutoPairBtn');
         retryBtn.onclick = () => runBusy(retryBtn, async () => {
@@ -525,29 +1046,29 @@
       if (!state.authenticated) {
         content.innerHTML = `
           <div class="card">
-            <div>首次使用需输入 Mac 菜单栏 <b>T3 PWA</b> 显示的配对码。</div>
+            <div>${tr.pairIntro}</div>
           </div>
-          <input class="input mono" id="pairCode" type="text" autocomplete="one-time-code" placeholder="输入配对码 (如 ABCD-1234)" />
-          <button class="btn" id="pairBtn" type="button">配对并继续</button>
-          <button class="btn secondary" id="hideFabBtn" type="button">暂时隐藏悬浮按钮</button>
+          <input class="input mono" id="pairCode" type="text" autocomplete="one-time-code" placeholder="${escapeHtml(tr.pairPlaceholder)}" />
+          <button class="btn" id="pairBtn" type="button">${escapeHtml(tr.pairSubmit)}</button>
+          <button class="btn secondary" id="hideFabBtn" type="button">${escapeHtml(tr.hideFabTemporarily)}</button>
         `;
         const pairBtn = shadow.getElementById('pairBtn');
         pairBtn.onclick = () => runBusy(pairBtn, async () => {
           const code = shadow.getElementById('pairCode').value.trim();
-          if (!code) { showFeedback('err', '请先输入配对码'); return; }
+          if (!code) { showFeedback('err', tr.enterPairCodeFirst); return; }
           clearFeedback();
           try {
             await apiFetch(ROUTES.pair, { method: 'POST', body: JSON.stringify({ code }) });
             state.authenticated = true;
             await refreshStatus();
             if (state.authenticated && !state.connectError) {
-              showFeedback('ok', '配对成功');
+              showFeedback('ok', t().pairSuccess);
             } else {
-              showFeedback('err', `状态加载失败：${state.connectError || '请重试'}`);
+              showFeedback('err', t().statusLoadFailed(state.connectError || t().pleaseRetry));
             }
             await render();
           } catch (err) {
-            showFeedback('err', `配对失败：${err.message}`);
+            showFeedback('err', t().pairFailed(err.message));
           }
         });
         shadow.getElementById('hideFabBtn').onclick = hideFab;
@@ -556,56 +1077,155 @@
 
       const st = state.status || {};
       const existingSub = await getExistingSubscription(caps);
+      const isSubscribed = Boolean(existingSub);
       const perm = caps.hasNotification ? Notification.permission : 'unsupported';
       const needsHomeScreen = caps.isIOS && !caps.isStandalone && caps.preferredMode === 'unsupported';
-      const listenerText = st.listenerConnected ? '已连接' : escapeHtml(st.listenerState || '未连接');
+      const runningCount = Number(st.runningCount ?? 0);
+      const attentionCount = Number(st.pendingAttentionCount ?? 0);
+      const subCount = Number(st.subscriptionCount ?? 0);
+      const connDotClass = st.listenerConnected ? 'ok' : 'err';
+      const listenerText = escapeHtml(formatListenerPhase(st.listenerState, st.listenerConnected, tr));
       const modeText = caps.preferredMode === 'declarative'
-        ? '声明式 Web Push'
+        ? tr.modeDeclarative
         : caps.preferredMode === 'service-worker'
-          ? 'SW 兼容后备'
-          : '未就绪';
+          ? tr.modeSw
+          : tr.modeUnsupported;
+      const permLabel = perm === 'granted'
+        ? tr.permGranted
+        : perm === 'denied'
+          ? tr.permDenied
+          : perm === 'default'
+            ? tr.permDefault
+            : tr.permUnsupported;
+      const permClass = perm === 'granted' ? 'ok' : (perm === 'denied' ? 'err' : '');
+      const pushDisabled = !isSubscribed && caps.preferredMode === 'unsupported';
+      const pushDesc = isSubscribed
+        ? tr.pushDescOn
+        : perm === 'denied'
+          ? tr.pushDescDenied
+          : needsHomeScreen
+            ? tr.pushDescHomeScreen
+            : caps.preferredMode === 'unsupported'
+              ? tr.pushDescUnsupported
+              : tr.pushDescOff;
 
       content.innerHTML = `
-        <div class="card">
-          <div class="row"><span class="muted">Mac 监听状态</span><span>${listenerText}</span></div>
-          <div class="row"><span class="muted">运行中任务</span><span>${Number(st.runningCount ?? 0)}</span></div>
-          <div class="row"><span class="muted">待审批/输入</span><span>${Number(st.pendingAttentionCount ?? 0)}</span></div>
-          <div class="row"><span class="muted">已订阅设备</span><span>${Number(st.subscriptionCount ?? 0)}</span></div>
-          <div class="row"><span class="muted">推送模式</span><span>${modeText}</span></div>
-          <div class="row"><span class="muted">通知权限</span><span>${escapeHtml(perm)}</span></div>
+        <div class="status-card">
+          <div class="status-bar">
+            <div class="conn-pill">
+              <span class="dot ${connDotClass}"></span>
+              <span>${listenerText}</span>
+            </div>
+            <button class="icon-btn" id="refreshBtn" type="button" title="${escapeHtml(tr.refreshStatus)}" aria-label="${escapeHtml(tr.refreshStatus)}">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                <polyline points="21 3 21 9 15 9"/>
+              </svg>
+            </button>
+          </div>
+          <div class="metrics">
+            <div class="metric">
+              <div class="metric-val ${runningCount > 0 ? 'running' : ''}">${runningCount}</div>
+              <div class="metric-lbl">${escapeHtml(tr.metricRunning)}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-val ${attentionCount > 0 ? 'warn' : ''}">${attentionCount}</div>
+              <div class="metric-lbl">${escapeHtml(tr.metricAttention)}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-val">${subCount}</div>
+              <div class="metric-lbl">${escapeHtml(tr.metricDevices)}</div>
+            </div>
+          </div>
+          <div class="meta-strip">
+            <span class="meta-item">${escapeHtml(tr.channelLabel)} <span class="meta-val">${escapeHtml(modeText)}</span></span>
+            <span class="meta-item">${escapeHtml(tr.permLabel)} <span class="meta-val ${permClass}">${escapeHtml(permLabel)}</span></span>
+          </div>
         </div>
-        ${needsHomeScreen ? '<div class="card" style="color:#fcd34d;">iOS 需先点击 Safari 底部「分享 → 添加到主屏幕」，再从主屏幕图标打开此页面才能开启 Web Push。</div>' : ''}
-        <button class="btn" id="subscribeBtn" type="button" ${caps.preferredMode === 'unsupported' ? 'disabled' : ''}>
-          ${existingSub ? '刷新本机推送订阅' : '开启通知并订阅本机'}
-        </button>
-        <button class="btn accent" id="syncDeskBtn" type="button">同步桌面端配置</button>
-        <div class="btn-row">
-          <button class="btn secondary" id="testPushBtn" type="button">发送测试推送</button>
-          <button class="btn secondary" id="refreshBtn" type="button">刷新状态</button>
+        ${needsHomeScreen ? `<div class="notice-warn">${escapeHtml(tr.iosHomeScreenNotice)}</div>` : ''}
+        <div class="action-group">
+          <button class="action-row" id="pushToggleBtn" type="button" role="switch" aria-checked="${isSubscribed ? 'true' : 'false'}" ${pushDisabled ? 'disabled' : ''}>
+            <span class="action-icon ${isSubscribed ? 'push-on' : 'push-off'}" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+            </span>
+            <span class="action-body">
+              <div class="action-title">${escapeHtml(tr.pushTitle)}</div>
+              <div class="action-desc">${escapeHtml(pushDesc)}</div>
+            </span>
+            <span class="switch ${isSubscribed ? 'on' : ''}" aria-hidden="true">
+              <span class="switch-thumb"></span>
+            </span>
+          </button>
+          <button class="action-row" id="syncDeskBtn" type="button">
+            <span class="action-icon sync" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="3" width="20" height="14" rx="2"/>
+                <line x1="8" y1="21" x2="16" y2="21"/>
+                <line x1="12" y1="17" x2="12" y2="21"/>
+              </svg>
+            </span>
+            <span class="action-body">
+              <div class="action-title">${escapeHtml(tr.syncDeskTitle)}</div>
+              <div class="action-desc">${escapeHtml(tr.syncDeskDesc)}</div>
+            </span>
+            <span class="action-trail" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </span>
+          </button>
         </div>
-        <div class="btn-row">
-          ${existingSub || state.subscriptionId ? '<button class="btn danger" id="unsubBtn" type="button">取消本机订阅</button>' : ''}
-          <button class="btn secondary" id="hideFabAuthedBtn" type="button">隐藏悬浮按钮</button>
-        </div>
-        <div class="muted" style="font-size:11px;margin-top:4px;">
-          悬浮胶囊闲置自动贴边收起，支持上下/左右拖动换位；主屏幕角标在推送到达与打开页面时同步当前运行任务数。
+        <div class="footer-bar">
+          <button class="ghost-btn" id="hideFabAuthedBtn" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+              <line x1="1" y1="1" x2="23" y2="23"/>
+            </svg>
+            <span>${escapeHtml(tr.hideFab)}</span>
+          </button>
+          <div class="footnote">${tr.footnote}</div>
         </div>
       `;
 
-      const subscribeBtn = shadow.getElementById('subscribeBtn');
-      subscribeBtn.onclick = () => runBusy(subscribeBtn, async () => {
+      const pushToggleBtn = shadow.getElementById('pushToggleBtn');
+      pushToggleBtn.onclick = () => runBusy(pushToggleBtn, async () => {
         clearFeedback();
+        const curTr = t();
+        if (isSubscribed) {
+          try {
+            const sub = await getExistingSubscription(caps);
+            if (sub) await sub.unsubscribe().catch(() => {});
+            if (state.subscriptionId) {
+              await apiFetch(`${ROUTES.subscriptions}/${encodeURIComponent(state.subscriptionId)}`, { method: 'DELETE' }).catch(() => {});
+            }
+            clearSubscriptionMeta();
+            localStorage.setItem(OPT_OUT_KEY, '1');
+            autoSyncAttemptedKey = null;
+            await updateLocalBadge(0);
+            await refreshStatus();
+            showFeedback('ok', curTr.pushDisabledOk);
+            await render();
+          } catch (err) {
+            showFeedback('err', curTr.pushDisableFailed(err.message));
+          }
+          return;
+        }
+
         try {
           if (caps.hasNotification && Notification.permission === 'default') {
             const nextPerm = await Notification.requestPermission();
             if (nextPerm !== 'granted') {
-              showFeedback('err', `通知权限未授予 (${nextPerm})`);
+              showFeedback('err', curTr.permNotGranted(nextPerm));
               await render();
               return;
             }
           }
           if (caps.hasNotification && Notification.permission === 'denied') {
-            showFeedback('err', '通知权限已被系统拒绝，请到系统设置中开启');
+            showFeedback('err', curTr.permDeniedErr);
             return;
           }
           const { publicKey } = await apiFetch(ROUTES.vapidPublicKey);
@@ -634,90 +1254,52 @@
             }
             mode = 'service-worker';
           } else {
-            throw new Error('当前环境不支持 Web Push');
+            throw new Error(curTr.pushUnsupportedErr);
           }
 
-          const deviceLabel = `${caps.isIOS ? 'iOS' : 'Web'} ${caps.isStandalone ? 'PWA' : 'Browser'} (${mode})`;
-          const saved = await apiFetch(ROUTES.subscriptions, {
-            method: 'POST',
-            body: JSON.stringify({
-              subscription: sub.toJSON(),
-              mode,
-              deviceLabel,
-            }),
-          });
-          if (saved?.id) {
-            state.subscriptionId = saved.id;
-            localStorage.setItem(SUB_ID_KEY, saved.id);
-          }
+          await syncSubscriptionToBackend(sub, caps, mode);
+          autoSyncAttemptedKey = null;
           await refreshStatus();
-          showFeedback('ok', `订阅成功 (${mode})`);
+          showFeedback('ok', curTr.pushEnabledOk(mode));
           await render();
         } catch (err) {
-          showFeedback('err', `订阅失败：${err.message}`);
+          showFeedback('err', curTr.pushEnableFailed(err.message));
         }
       });
 
       const syncDeskBtn = shadow.getElementById('syncDeskBtn');
       syncDeskBtn.onclick = () => runBusy(syncDeskBtn, async () => {
         clearFeedback();
+        const curTr = t();
         try {
           const res = await apiFetch(ROUTES.desktopSettings);
           const key = res?.storageKey || 't3code:client-settings:v1';
           if (!res?.clientSettings || typeof res.clientSettings !== 'object') {
-            throw new Error('桌面端配置内容为空');
+            throw new Error(curTr.desktopSettingsEmpty);
           }
           const serialized = JSON.stringify(res.clientSettings);
           localStorage.setItem(key, serialized);
           try {
             window.dispatchEvent(new StorageEvent('storage', { key, newValue: serialized }));
           } catch {}
-          showFeedback('ok', '桌面端配置已同步，正在刷新页面生效...');
+          showFeedback('ok', curTr.desktopSettingsSynced);
           setTimeout(() => location.reload(), 550);
         } catch (err) {
-          showFeedback('err', `同步桌面端配置失败：${err.message}`);
-        }
-      });
-
-      const testPushBtn = shadow.getElementById('testPushBtn');
-      testPushBtn.onclick = () => runBusy(testPushBtn, async () => {
-        clearFeedback();
-        try {
-          const res = await apiFetch(ROUTES.testPush, { method: 'POST', body: '{}' });
-          showFeedback('ok', `测试推送已发送：成功 ${res.sent}，失败 ${res.failed}`);
-        } catch (err) {
-          showFeedback('err', `测试推送失败：${err.message}`);
+          showFeedback('err', curTr.desktopSettingsFailed(err.message));
         }
       });
 
       const refreshBtn = shadow.getElementById('refreshBtn');
       refreshBtn.onclick = () => runBusy(refreshBtn, async () => {
         clearFeedback();
-        await refreshStatus();
+        refreshBtn.classList.add('spinning');
+        try {
+          await refreshStatus();
+        } finally {
+          refreshBtn.classList.remove('spinning');
+        }
         await render();
       });
-
-      const unsubBtn = shadow.getElementById('unsubBtn');
-      if (unsubBtn) {
-        unsubBtn.onclick = () => runBusy(unsubBtn, async () => {
-          clearFeedback();
-          try {
-            const sub = await getExistingSubscription(caps);
-            if (sub) await sub.unsubscribe().catch(() => {});
-            if (state.subscriptionId) {
-              await apiFetch(`${ROUTES.subscriptions}/${encodeURIComponent(state.subscriptionId)}`, { method: 'DELETE' }).catch(() => {});
-              state.subscriptionId = null;
-              localStorage.removeItem(SUB_ID_KEY);
-            }
-            await updateLocalBadge(0);
-            await refreshStatus();
-            showFeedback('ok', '已取消本机推送订阅');
-            await render();
-          } catch (err) {
-            showFeedback('err', `取消订阅失败：${err.message}`);
-          }
-        });
-      }
 
       shadow.getElementById('hideFabAuthedBtn').onclick = hideFab;
     };

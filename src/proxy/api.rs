@@ -1,5 +1,7 @@
 use super::{ProxyContext, is_cross_site_request, json_error};
-use crate::domain::{ListenerPhase, PublicSubscriptionSummary, SubscriptionMode};
+use crate::domain::{
+    Language, LanguagePreference, ListenerPhase, PublicSubscriptionSummary, SubscriptionMode,
+};
 use crate::state::AppState;
 use crate::webpush::validate_subscription_keys;
 use axum::extract::{FromRequestParts, Path, State};
@@ -137,6 +139,8 @@ struct OkResponse {
 struct SessionResponse {
     authenticated: bool,
     auto_pair: bool,
+    language: Language,
+    language_preference: LanguagePreference,
 }
 
 #[derive(Deserialize)]
@@ -157,6 +161,8 @@ struct StatusResponse {
     active_thread_count: usize,
     subscription_count: usize,
     last_push_summary: Option<String>,
+    language: Language,
+    language_preference: LanguagePreference,
 }
 
 #[derive(Serialize)]
@@ -227,9 +233,12 @@ pub(super) async fn api_session(
     State(ctx): State<ProxyContext>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
+    let language_preference = ctx.state.language_preference();
     axum::Json(SessionResponse {
         authenticated: is_pwa_authenticated(&ctx.state, &headers),
         auto_pair: !ctx.state.config.require_pwa_pairing_code,
+        language: ctx.state.effective_language(),
+        language_preference,
     })
 }
 
@@ -292,6 +301,8 @@ pub(super) async fn api_status(
         active_thread_count: snap.counts.active_thread_count,
         subscription_count: snap.subscription_count,
         last_push_summary: snap.last_push_summary,
+        language: snap.language,
+        language_preference: snap.language_preference,
     })
 }
 

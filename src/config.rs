@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
 
@@ -50,6 +51,8 @@ pub struct AppConfig {
     pub auto_login_t3_web: bool,
     /// Optional explicit path to T3 Code userdata directory (defaults to ~/.t3/userdata) for desktop settings sync.
     pub t3_userdata_dir: Option<PathBuf>,
+    /// UI & notification language preference (`auto`, `en`, `zh`; `auto` detects OS locale and falls back to `en`).
+    pub language: String,
     /// Optional fixed pairing code for automated/testing environments (normally generated randomly).
     pub static_pairing_code: Option<String>,
     /// Optional upstream T3 access token supplied via `T3_PWA_UPSTREAM_TOKEN` (never persisted to config.toml).
@@ -74,6 +77,7 @@ impl Default for AppConfig {
             require_pwa_pairing_code: false,
             auto_login_t3_web: true,
             t3_userdata_dir: default_t3_userdata_dir(),
+            language: "auto".to_string(),
             static_pairing_code: None,
             upstream_token_override: None,
         }
@@ -95,10 +99,89 @@ pub fn default_config_path() -> PathBuf {
 }
 
 fn default_t3_cli_path() -> Option<String> {
-    dirs::home_dir()
-        .map(|h| h.join(".t3/bin/t3"))
-        .filter(|p| p.exists())
+    let home = dirs::home_dir()?;
+    #[cfg(windows)]
+    let candidates = [".t3/bin/t3.exe", ".t3/bin/t3.cmd", ".t3/bin/t3"];
+    #[cfg(not(windows))]
+    let candidates = [".t3/bin/t3"];
+
+    candidates
+        .into_iter()
+        .map(|rel| home.join(rel))
+        .find(|p| p.exists())
         .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Detect raw OS UI locale tag (e.g. `zh_CN.UTF-8`, `zh-Hans-CN`, `en-US`) once per process.
+/// Returns `None` when no locale could be determined (callers fall back to English).
+pub fn detect_system_locale() -> Option<&'static str> {
+    static DETECTED: OnceLock<Option<String>> = OnceLock::new();
+    DETECTED
+        .get_or_init(detect_system_locale_uncached)
+        .as_deref()
+}
+
+fn detect_system_locale_uncached() -> Option<String> {
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(val) = std::env::var(key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty()
+                && !trimmed.eq_ignore_ascii_case("C")
+                && !trimmed.eq_ignore_ascii_case("POSIX")
+            {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = std::process::Command::new("defaults")
+            .args(["read", "-g", "AppleLanguages"])
+            .output()
+            && out.status.success()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                let cleaned = line
+                    .trim()
+                    .trim_matches(|c| matches!(c, '(' | ')' | ',' | '"'));
+                if !cleaned.is_empty() {
+                    return Some(cleaned.to_string());
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "(Get-UICulture).Name",
+            ])
+            .output()
+            && out.status.success()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+
+    None
+}
+
+fn normalize_language_str(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "en" | "en-us" | "en-gb" | "english" => "en".to_string(),
+        "zh" | "zh-cn" | "zh-tw" | "zh-hk" | "zh-hans" | "zh-hant" | "chinese" => "zh".to_string(),
+        _ => "auto".to_string(),
+    }
 }
 
 fn default_t3_userdata_dir() -> Option<PathBuf> {
@@ -227,6 +310,9 @@ impl AppConfig {
                 cfg.upstream_token_override = Some(trimmed.to_string());
             }
         }
+        if let Some(v) = env_get("T3_PWA_LANGUAGE").filter(|s| !s.trim().is_empty()) {
+            cfg.language = normalize_language_str(&v);
+        }
 
         cfg.normalize_and_validate()?;
         Ok(cfg)
@@ -273,6 +359,7 @@ impl AppConfig {
                 *subject = trimmed;
             }
         }
+        self.language = normalize_language_str(&self.language);
         Ok(())
     }
 

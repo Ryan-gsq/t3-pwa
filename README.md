@@ -57,7 +57,12 @@
    - **iOS 18.4+ / Safari 18.5+**: Uses `window.pushManager.subscribe(...)` directly — OS renders notifications, deep-links to the thread, and updates the Home Screen badge without a Service Worker.
    - **iOS 16.4–18.3 / Desktop Browsers**: Falls back automatically to `/_t3pwa/sw.js` (`Service-Worker-Allowed: /`) using the exact same `web_push: 8030` payload.
 
-5. **Security & Secrets**
+5. **Bilingual UI & Notifications (`en` / `zh`) + Cross-Platform Builds**
+   - Automatically detects OS locale (Chinese locales use `zh`, all others default to English `en`).
+   - Host language can be switched anytime from the macOS menu bar (**Language / 语言**), `--language`, `T3_PWA_LANGUAGE`, or `config.toml`; the Web PWA panel follows the host language by default and also supports per-device manual override (`Auto / EN / 中`).
+   - Runs as a native menu bar app on macOS and headless daemon on Windows & Linux, with automated GitHub Actions builds and releases for **macOS (arm64 + x86_64)**, **Linux (x86_64)**, and **Windows (x86_64)**.
+
+6. **Security & Secrets**
    - Stores VAPID private key and T3 access token in **macOS Keychain** (`com.t3pwa.secrets`), falling back to `0600` local files on non-Keychain environments.
    - Secures `/_t3pwa/api/*` with `HttpOnly; SameSite=Strict` (`Secure` under HTTPS) `t3pwa_session` cookies, CSRF checks (`Sec-Fetch-Site` + `Origin` fallback), same-origin auto-pair by default (or optional 8-char manual pairing code with 5-attempt brute-force lockout via `require_pwa_pairing_code = true`), and compile-time `AuthenticatedPwa` extraction.
 
@@ -106,6 +111,7 @@ Default config path: `~/Library/Application Support/t3-pwa/config.toml`
 ```toml
 listen_addr = "0.0.0.0:3774"
 upstream_url = "http://127.0.0.1:3773"
+language = "auto" # "auto" | "en" | "zh"
 use_keychain = true
 notify_on_completion = true
 notify_on_failure = true
@@ -117,7 +123,7 @@ auto_login_t3_web = true
 ```
 
 Environment variable overrides (all centralized in `src/config.rs`):
-`T3_PWA_LISTEN_ADDR`, `T3_PWA_UPSTREAM_URL`, `T3_PWA_DATA_DIR`, `T3_PWA_USE_KEYCHAIN`, `T3_PWA_PAIRING_CODE`, `T3_PWA_UPSTREAM_TOKEN`.
+`T3_PWA_LISTEN_ADDR`, `T3_PWA_UPSTREAM_URL`, `T3_PWA_DATA_DIR`, `T3_PWA_USE_KEYCHAIN`, `T3_PWA_PAIRING_CODE`, `T3_PWA_UPSTREAM_TOKEN`, `T3_PWA_LANGUAGE`.
 
 ---
 

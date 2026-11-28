@@ -209,9 +209,16 @@ async fn connect_and_stream(
                     if last_pushed_overview != Some(tuple) {
                         last_pushed_overview = Some(tuple);
                         let titles = tracker.running_thread_titles(3);
+                        let lang = state.effective_language();
+                        let summary_title = match lang {
+                            crate::domain::Language::Zh => "T3 Code 状态总览",
+                            crate::domain::Language::En => "T3 Code Status Overview",
+                        };
                         if let Err(err) = state
-                            .dispatch_push(http, "T3 Code 状态总览", "low", |origin| {
-                                DeclarativePushPayload::status_overview(origin, &counts, &titles)
+                            .dispatch_push(http, summary_title, "low", |origin| {
+                                DeclarativePushPayload::status_overview(
+                                    origin, &counts, &titles, lang,
+                                )
                             })
                             .await
                         {
@@ -420,9 +427,10 @@ async fn handle_shell_stream_item(
             debug!(dedupe_key = %ev.dedupe_key, "suppressed duplicate notification");
             continue;
         }
+        let lang = state.effective_language();
         if let Err(err) = state
-            .dispatch_push(http, ev.title(), ev.kind.urgency(), |origin| {
-                DeclarativePushPayload::from_event(&ev, origin, env_id.as_deref())
+            .dispatch_push(http, ev.title(lang), ev.kind.urgency(), |origin| {
+                DeclarativePushPayload::from_event(&ev, origin, env_id.as_deref(), lang)
             })
             .await
         {

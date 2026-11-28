@@ -28,7 +28,7 @@
 | :--- | :--- |
 | CLI | `t3-pwa [--config <path>] [run \| pair \| status \| test-push \| init-config]` |
 | Config File | TOML `AppConfig` (`#[serde(default)]`) at `~/Library/Application Support/t3-pwa/config.toml` |
-| Env Overrides | `T3_PWA_LISTEN_ADDR`, `T3_PWA_UPSTREAM_URL`, `T3_PWA_DATA_DIR`, `T3_PWA_USE_KEYCHAIN`, `T3_PWA_PAIRING_CODE`, `T3_PWA_UPSTREAM_TOKEN` |
+| Env Overrides | `T3_PWA_LISTEN_ADDR`, `T3_PWA_UPSTREAM_URL`, `T3_PWA_DATA_DIR`, `T3_PWA_USE_KEYCHAIN`, `T3_PWA_PAIRING_CODE`, `T3_PWA_UPSTREAM_TOKEN`, `T3_PWA_LANGUAGE` |
 | Persistence | `data_dir/state.json`, `data_dir/secrets.json` (0600), macOS Keychain `com.t3pwa.secrets` (`vapid_private_key`, `t3_access_token`) |
 | HTTP Assets | `/_t3pwa/ios-adapt.js`, `/_t3pwa/pwa-push.js`, `/_t3pwa/sw.js` (`Service-Worker-Allowed: /`), `/_t3pwa/panel` |
 | HTTP API | `/_t3pwa/api/{session,auto-pair,pair,logout,status,desktop-settings,vapid-public-key,subscriptions,subscriptions/{id},test-push}` |

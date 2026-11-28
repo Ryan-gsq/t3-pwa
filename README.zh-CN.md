@@ -57,7 +57,12 @@
    - **iOS 18.4+ / Safari 18.5+**：直接通过 `window.pushManager.subscribe(...)` 订阅，系统原生渲染通知、点击直达对应会话并更新主屏幕角标，无需 Service Worker。
    - **旧版 iOS (16.4–18.3) / 桌面浏览器**：自动回退注册同源 `/_t3pwa/sw.js`（带 `Service-Worker-Allowed: /`），解析同一套 `web_push: 8030` 载荷。
 
-5. **安全与认证**
+5. **中英双语（`zh` / `en`）与全平台构建发布**
+   - 默认自动检测系统语言（中文环境使用中文，其他环境默认回退英语 `en`）。
+   - 主机端可通过 macOS 菜单栏 **「语言 / Language」**、`--language`、`T3_PWA_LANGUAGE` 或 `config.toml` 随时切换并持久化；Web PWA 面板默认跟随主机端语言，并支持在面板顶部手动切换（`自动 / EN / 中`）。
+   - macOS 提供原生菜单栏应用，Windows 与 Linux 默认以无头后台模式运行；已内置 GitHub Actions 自动化 CI 与跨平台 Release 工作流（**macOS arm64/x86_64 + Linux x86_64 + Windows x86_64**）。
+
+6. **安全与认证**
    - VAPID 私钥与 T3 访问令牌默认存入 **macOS Keychain**（`com.t3pwa.secrets`），无 Keychain 环境回退至 `0600` 权限本地文件。
    - `/_t3pwa/api/*` 使用 `HttpOnly; SameSite=Strict`（HTTPS 下自动附带 `Secure`）Cookie `t3pwa_session`、CSRF 防护（`Sec-Fetch-Site` + `Origin` 回退）与编译期 `AuthenticatedPwa` 提取器；默认同源自动配对（可设 `require_pwa_pairing_code = true` 开启 8 位手工配对码与 5 次失败锁定）。
 
@@ -106,6 +111,7 @@ cargo build --release
 ```toml
 listen_addr = "0.0.0.0:3774"
 upstream_url = "http://127.0.0.1:3773"
+language = "auto" # "auto" | "en" | "zh"
 use_keychain = true
 notify_on_completion = true
 notify_on_failure = true
@@ -117,7 +123,7 @@ auto_login_t3_web = true
 ```
 
 环境变量覆盖（统一收口于 `src/config.rs`）：
-`T3_PWA_LISTEN_ADDR`、`T3_PWA_UPSTREAM_URL`、`T3_PWA_DATA_DIR`、`T3_PWA_USE_KEYCHAIN`、`T3_PWA_PAIRING_CODE`、`T3_PWA_UPSTREAM_TOKEN`。
+`T3_PWA_LISTEN_ADDR`、`T3_PWA_UPSTREAM_URL`、`T3_PWA_DATA_DIR`、`T3_PWA_USE_KEYCHAIN`、`T3_PWA_PAIRING_CODE`、`T3_PWA_UPSTREAM_TOKEN`、`T3_PWA_LANGUAGE`。
 
 ---
 

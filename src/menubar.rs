@@ -1,4 +1,4 @@
-use crate::domain::{ListenerPhase, UiSnapshot};
+use crate::domain::{Language, LanguagePreference, ListenerPhase, UiSnapshot};
 use crate::state::AppState;
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ pub fn format_tray_title(snap: &UiSnapshot) -> String {
     }
 }
 
-/// Pure formatted strings for the menu bar status section (unit-testable without GUI).
+/// Pure formatted strings for the menu bar status & action items (unit-testable without GUI).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuDisplayLabels {
     pub tray_title: String,
@@ -32,17 +32,20 @@ pub struct MenuDisplayLabels {
     pub diag: String,
     pub push: String,
     pub pair_code: String,
+    pub act_copy_pair: &'static str,
+    pub act_rotate_pair: &'static str,
+    pub act_pair_t3: &'static str,
+    pub act_reconnect: &'static str,
+    pub act_test_push: &'static str,
+    pub act_open_panel: &'static str,
+    pub act_language: &'static str,
+    pub lang_auto: String,
+    pub lang_en: String,
+    pub lang_zh: String,
+    pub act_quit: &'static str,
 }
 
 pub fn format_menu_labels(snap: &UiSnapshot, pair_code: &str) -> MenuDisplayLabels {
-    let phase_str = match snap.listener.phase {
-        ListenerPhase::Unpaired => "未配对",
-        ListenerPhase::Connecting => "连接中",
-        ListenerPhase::Syncing => "同步快照中",
-        ListenerPhase::Connected => "已连接",
-        ListenerPhase::Reconnecting => "重连中",
-        ListenerPhase::Error => "异常",
-    };
     let env_suffix = snap
         .listener
         .environment_label
@@ -55,34 +58,113 @@ pub fn format_menu_labels(snap: &UiSnapshot, pair_code: &str) -> MenuDisplayLabe
         .map(|s| format!(" seq={s}"))
         .unwrap_or_default();
 
-    let diag = if let Some(err) = &snap.listener.last_error {
-        let short: String = err.chars().take(68).collect();
-        format!("诊断: {short}")
-    } else if let Some(last_push) = &snap.last_push_summary {
-        format!("最近推送: {last_push}")
-    } else {
-        format!(
-            "诊断: 重连 {} 次 · 活跃线程 {}",
-            snap.listener.reconnect_count, snap.counts.active_thread_count
-        )
+    let mark = |pref: LanguagePreference, label: &str| -> String {
+        if snap.language_preference == pref {
+            format!("✓ {label}")
+        } else {
+            format!("   {label}")
+        }
     };
 
-    MenuDisplayLabels {
-        tray_title: format_tray_title(snap),
-        tasks: format!(
-            "运行中: {}  |  待审批/输入: {}  |  失败: {}",
-            snap.counts.running_count,
-            snap.counts.pending_attention_count,
-            snap.counts.failed_count
-        ),
-        proxy: format!(
-            "反代: http://{} → {}",
-            snap.proxy_listen_addr, snap.upstream_url
-        ),
-        listener: format!("WS 监听: {phase_str}{env_suffix}{seq_suffix}"),
-        diag,
-        push: format!("Web Push: {} 台已订阅设备", snap.subscription_count),
-        pair_code: format!("PWA 配对码: {pair_code}"),
+    match snap.language {
+        Language::Zh => {
+            let phase_str = match snap.listener.phase {
+                ListenerPhase::Unpaired => "未配对",
+                ListenerPhase::Connecting => "连接中",
+                ListenerPhase::Syncing => "同步快照中",
+                ListenerPhase::Connected => "已连接",
+                ListenerPhase::Reconnecting => "重连中",
+                ListenerPhase::Error => "异常",
+            };
+            let diag = if let Some(err) = &snap.listener.last_error {
+                let short: String = err.chars().take(68).collect();
+                format!("诊断: {short}")
+            } else if let Some(last_push) = &snap.last_push_summary {
+                format!("最近推送: {last_push}")
+            } else {
+                format!(
+                    "诊断: 重连 {} 次 · 活跃线程 {}",
+                    snap.listener.reconnect_count, snap.counts.active_thread_count
+                )
+            };
+            MenuDisplayLabels {
+                tray_title: format_tray_title(snap),
+                tasks: format!(
+                    "运行中: {}  |  待审批/输入: {}  |  失败: {}",
+                    snap.counts.running_count,
+                    snap.counts.pending_attention_count,
+                    snap.counts.failed_count
+                ),
+                proxy: format!(
+                    "反代: http://{} → {}",
+                    snap.proxy_listen_addr, snap.upstream_url
+                ),
+                listener: format!("WS 监听: {phase_str}{env_suffix}{seq_suffix}"),
+                diag,
+                push: format!("Web Push: {} 台已订阅设备", snap.subscription_count),
+                pair_code: format!("PWA 配对码: {pair_code}"),
+                act_copy_pair: "复制 PWA 配对码",
+                act_rotate_pair: "刷新 PWA 配对码...",
+                act_pair_t3: "刷新 T3 Code 配对 (完整权限·删旧建新)...",
+                act_reconnect: "重连 T3 Code WS",
+                act_test_push: "发送测试推送",
+                act_open_panel: "在浏览器打开 PWA 面板",
+                act_language: "语言 / Language",
+                lang_auto: mark(LanguagePreference::Auto, "自动（跟随系统）"),
+                lang_en: mark(LanguagePreference::En, "English"),
+                lang_zh: mark(LanguagePreference::Zh, "简体中文"),
+                act_quit: "退出 t3-pwa",
+            }
+        }
+        Language::En => {
+            let phase_str = match snap.listener.phase {
+                ListenerPhase::Unpaired => "Unpaired",
+                ListenerPhase::Connecting => "Connecting",
+                ListenerPhase::Syncing => "Syncing",
+                ListenerPhase::Connected => "Connected",
+                ListenerPhase::Reconnecting => "Reconnecting",
+                ListenerPhase::Error => "Error",
+            };
+            let diag = if let Some(err) = &snap.listener.last_error {
+                let short: String = err.chars().take(68).collect();
+                format!("Diagnostics: {short}")
+            } else if let Some(last_push) = &snap.last_push_summary {
+                format!("Last push: {last_push}")
+            } else {
+                format!(
+                    "Diagnostics: {} reconnect(s) · {} active thread(s)",
+                    snap.listener.reconnect_count, snap.counts.active_thread_count
+                )
+            };
+            MenuDisplayLabels {
+                tray_title: format_tray_title(snap),
+                tasks: format!(
+                    "Running: {}  |  Attention: {}  |  Failed: {}",
+                    snap.counts.running_count,
+                    snap.counts.pending_attention_count,
+                    snap.counts.failed_count
+                ),
+                proxy: format!(
+                    "Proxy: http://{} → {}",
+                    snap.proxy_listen_addr, snap.upstream_url
+                ),
+                listener: format!("WS Monitor: {phase_str}{env_suffix}{seq_suffix}"),
+                diag,
+                push: format!("Web Push: {} subscribed device(s)", snap.subscription_count),
+                pair_code: format!("PWA Pair Code: {pair_code}"),
+                act_copy_pair: "Copy PWA Pair Code",
+                act_rotate_pair: "Rotate PWA Pair Code...",
+                act_pair_t3: "Re-pair with T3 Code (Full Scope)...",
+                act_reconnect: "Reconnect T3 Code WS",
+                act_test_push: "Send Test Push",
+                act_open_panel: "Open PWA Panel in Browser",
+                act_language: "Language / 语言",
+                lang_auto: mark(LanguagePreference::Auto, "Auto (Follow System)"),
+                lang_en: mark(LanguagePreference::En, "English"),
+                lang_zh: mark(LanguagePreference::Zh, "简体中文"),
+                act_quit: "Quit t3-pwa",
+            }
+        }
     }
 }
 
@@ -102,7 +184,7 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
     use tao::event_loop::{ControlFlow, EventLoopBuilder};
     use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
     use tray_icon::TrayIconBuilder;
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
     #[derive(Debug)]
     enum UserEvent {
@@ -129,21 +211,29 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
         let _ = menu_proxy.send_event(UserEvent::MenuAction(event.id));
     }));
 
-    // Build menu items
-    let item_tasks = MenuItem::new("任务状态：初始化中...", false, None);
-    let item_proxy = MenuItem::new("反代状态：初始化中...", false, None);
-    let item_listener = MenuItem::new("WS 监听：初始化中...", false, None);
-    let item_diag = MenuItem::new("诊断信息：—", false, None);
-    let item_push = MenuItem::new("Web Push：0 台设备", false, None);
-    let item_pair_code = MenuItem::new("PWA 配对码：—", false, None);
+    // Build menu items (initial labels are immediately replaced by `apply_snapshot`)
+    let item_tasks = MenuItem::new("Tasks", false, None);
+    let item_proxy = MenuItem::new("Proxy", false, None);
+    let item_listener = MenuItem::new("WS Monitor", false, None);
+    let item_diag = MenuItem::new("Diagnostics", false, None);
+    let item_push = MenuItem::new("Web Push", false, None);
+    let item_pair_code = MenuItem::new("PWA Pair Code", false, None);
 
-    let act_copy_pair = MenuItem::new("复制 PWA 配对码", true, None);
-    let act_rotate_pair = MenuItem::new("刷新 PWA 配对码...", true, None);
-    let act_pair_t3 = MenuItem::new("刷新 T3 Code 配对 (完整权限·删旧建新)...", true, None);
-    let act_reconnect = MenuItem::new("重连 T3 Code WS", true, None);
-    let act_test_push = MenuItem::new("发送测试推送", true, None);
-    let act_open_panel = MenuItem::new("在浏览器打开 PWA 面板", true, None);
-    let act_quit = MenuItem::new("退出 t3-pwa", true, None);
+    let act_copy_pair = MenuItem::new("Copy PWA Pair Code", true, None);
+    let act_rotate_pair = MenuItem::new("Rotate PWA Pair Code...", true, None);
+    let act_pair_t3 = MenuItem::new("Re-pair with T3 Code...", true, None);
+    let act_reconnect = MenuItem::new("Reconnect T3 Code WS", true, None);
+    let act_test_push = MenuItem::new("Send Test Push", true, None);
+    let act_open_panel = MenuItem::new("Open PWA Panel in Browser", true, None);
+    let act_lang_auto = MenuItem::new("Auto (Follow System)", true, None);
+    let act_lang_en = MenuItem::new("English", true, None);
+    let act_lang_zh = MenuItem::new("简体中文", true, None);
+    let submenu_lang = Submenu::with_items(
+        "Language / 语言",
+        true,
+        &[&act_lang_auto, &act_lang_en, &act_lang_zh],
+    )?;
+    let act_quit = MenuItem::new("Quit t3-pwa", true, None);
 
     let menu = Menu::new();
     let _ = menu.append(&item_tasks);
@@ -162,14 +252,26 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
     let _ = menu.append(&act_reconnect);
     let _ = menu.append(&act_test_push);
     let _ = menu.append(&act_open_panel);
+    let _ = menu.append(&submenu_lang);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&act_quit);
 
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_title("T3")
-        .with_tooltip("t3-pwa: T3 Code 反向代理与 Web Push 助手")
+        .with_tooltip("t3-pwa: T3 Code Reverse Proxy & Web Push Companion")
         .build()?;
+
+    let copy_id = act_copy_pair.id().clone();
+    let rotate_id = act_rotate_pair.id().clone();
+    let pair_t3_id = act_pair_t3.id().clone();
+    let reconnect_id = act_reconnect.id().clone();
+    let test_push_id = act_test_push.id().clone();
+    let open_panel_id = act_open_panel.id().clone();
+    let lang_auto_id = act_lang_auto.id().clone();
+    let lang_en_id = act_lang_en.id().clone();
+    let lang_zh_id = act_lang_zh.id().clone();
+    let quit_id = act_quit.id().clone();
 
     let apply_snapshot = move |snap: &UiSnapshot, pair_code: &str| {
         let labels = format_menu_labels(snap, pair_code);
@@ -180,18 +282,21 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
         item_diag.set_text(labels.diag);
         item_push.set_text(labels.push);
         item_pair_code.set_text(labels.pair_code);
+        act_copy_pair.set_text(labels.act_copy_pair);
+        act_rotate_pair.set_text(labels.act_rotate_pair);
+        act_pair_t3.set_text(labels.act_pair_t3);
+        act_reconnect.set_text(labels.act_reconnect);
+        act_test_push.set_text(labels.act_test_push);
+        act_open_panel.set_text(labels.act_open_panel);
+        submenu_lang.set_text(labels.act_language);
+        act_lang_auto.set_text(labels.lang_auto);
+        act_lang_en.set_text(labels.lang_en);
+        act_lang_zh.set_text(labels.lang_zh);
+        act_quit.set_text(labels.act_quit);
     };
 
     // Initial render
     apply_snapshot(&state.ui_snapshot(), &state.current_pairing_code());
-
-    let copy_id = act_copy_pair.id().clone();
-    let rotate_id = act_rotate_pair.id().clone();
-    let pair_t3_id = act_pair_t3.id().clone();
-    let reconnect_id = act_reconnect.id().clone();
-    let test_push_id = act_test_push.id().clone();
-    let open_panel_id = act_open_panel.id().clone();
-    let quit_id = act_quit.id().clone();
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -216,26 +321,43 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
                     } else if id == rotate_id {
                         let st = Arc::clone(&state);
                         rt_handle.spawn(async move {
-                            let confirmed = confirm_macos_dialog(
-                                "确认刷新 PWA 配对码",
-                                "确定要生成新的 8 位 PWA 配对码吗？旧配对码将立即失效（已配对的手机推送订阅不受影响）。",
-                                "确认刷新",
-                            )
-                            .await;
-                            if confirmed {
+                            let (title, msg, confirm, cancel) = match st.effective_language() {
+                                Language::Zh => (
+                                    "确认刷新 PWA 配对码",
+                                    "确定要生成新的 8 位 PWA 配对码吗？旧配对码将立即失效（已配对的手机推送订阅不受影响）。",
+                                    "确认刷新",
+                                    "取消",
+                                ),
+                                Language::En => (
+                                    "Rotate PWA Pair Code",
+                                    "Generate a new 8-character PWA pair code? The old code will be invalidated immediately (existing push subscriptions are unaffected).",
+                                    "Rotate",
+                                    "Cancel",
+                                ),
+                            };
+                            if confirm_macos_dialog(title, msg, confirm, cancel).await {
                                 let _ = st.rotate_pairing_code();
                             }
                         });
                     } else if id == pair_t3_id {
                         let st = Arc::clone(&state);
                         rt_handle.spawn(async move {
-                            let confirmed = confirm_macos_dialog(
-                                "确认刷新 T3 Code 配对",
-                                "确定要重新与本地 T3 Code 配对吗？\n\n确认后会创建新的 t3-pwa 连接，并自动在 T3 Code 中删除之前所有的旧 t3-pwa 配对记录。",
-                                "确认刷新配对",
-                            )
-                            .await;
-                            if !confirmed {
+                            let lang = st.effective_language();
+                            let (title, msg, confirm, cancel) = match lang {
+                                Language::Zh => (
+                                    "确认刷新 T3 Code 配对",
+                                    "确定要重新与本地 T3 Code 配对吗？\n\n确认后会创建新的 t3-pwa 连接，并自动在 T3 Code 中删除之前所有的旧 t3-pwa 配对记录。",
+                                    "确认刷新配对",
+                                    "取消",
+                                ),
+                                Language::En => (
+                                    "Re-pair with T3 Code",
+                                    "Re-pair with local T3 Code?\n\nThis creates a fresh t3-pwa connection and automatically revokes previous t3-pwa pairings.",
+                                    "Re-pair",
+                                    "Cancel",
+                                ),
+                            };
+                            if !confirm_macos_dialog(title, msg, confirm, cancel).await {
                                 return;
                             }
                             match st.pair_via_local_t3_cli().await {
@@ -245,10 +367,25 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
                                 }
                                 Err(err) => {
                                     tracing::warn!("local T3 pairing failed: {err}");
-                                    st.set_listener_error_message(Some(format!("配对失败: {err}")));
+                                    let prefix = match lang {
+                                        Language::Zh => "配对失败",
+                                        Language::En => "Pairing failed",
+                                    };
+                                    st.set_listener_error_message(Some(format!("{prefix}: {err}")));
                                 }
                             }
                         });
+                    } else if id == lang_auto_id || id == lang_en_id || id == lang_zh_id {
+                        let next_pref = if id == lang_en_id {
+                            LanguagePreference::En
+                        } else if id == lang_zh_id {
+                            LanguagePreference::Zh
+                        } else {
+                            LanguagePreference::Auto
+                        };
+                        if let Err(err) = state.set_language_preference(next_pref, None) {
+                            tracing::warn!("failed to persist language preference: {err}");
+                        }
                     } else if id == reconnect_id {
                         state.request_reconnect();
                     } else if id == test_push_id {
@@ -273,13 +410,14 @@ pub fn run_menubar(state: Arc<AppState>, rt_handle: tokio::runtime::Handle) -> a
 }
 
 #[cfg(target_os = "macos")]
-async fn confirm_macos_dialog(title: &str, message: &str, confirm_btn: &str) -> bool {
+async fn confirm_macos_dialog(title: &str, message: &str, confirm_btn: &str, cancel_btn: &str) -> bool {
     let expected_btn = confirm_btn.to_string();
     let escaped_title = escape_applescript_string(title);
     let escaped_message = escape_applescript_string(message);
     let escaped_confirm_btn = escape_applescript_string(confirm_btn);
+    let escaped_cancel_btn = escape_applescript_string(cancel_btn);
     let script = format!(
-        r#"display dialog "{escaped_message}" with title "{escaped_title}" buttons {{"取消", "{escaped_confirm_btn}"}} default button "取消" cancel button "取消" with icon caution"#
+        r#"display dialog "{escaped_message}" with title "{escaped_title}" buttons {{"{escaped_cancel_btn}", "{escaped_confirm_btn}"}} default button "{escaped_cancel_btn}" cancel button "{escaped_cancel_btn}" with icon caution"#
     );
 
     tokio::task::spawn_blocking(move || {
@@ -319,6 +457,8 @@ mod tests {
             counts: TaskCounts::default(),
             subscription_count: 1,
             last_push_summary: None,
+            language_preference: LanguagePreference::Zh,
+            language: Language::Zh,
         }
     }
 
@@ -371,5 +511,28 @@ mod tests {
             escape_applescript_string("a\"b\\c\r\nd"),
             r#"a\"b\\c\r\nd"#
         );
+    }
+
+    #[test]
+    fn menu_labels_render_bilingual_english_and_chinese_with_active_checkmark() {
+        let mut snap = base_snapshot();
+        snap.language_preference = LanguagePreference::En;
+        snap.language = Language::En;
+        snap.listener.phase = ListenerPhase::Connected;
+        snap.listener.connected = true;
+
+        let en = format_menu_labels(&snap, "ABCD-1234");
+        assert!(en.tasks.starts_with("Running:"));
+        assert!(en.listener.starts_with("WS Monitor: Connected"));
+        assert!(en.lang_en.starts_with("✓ "));
+        assert!(!en.lang_zh.starts_with("✓ "));
+        assert_eq!(en.act_quit, "Quit t3-pwa");
+
+        snap.language_preference = LanguagePreference::Auto;
+        snap.language = Language::Zh;
+        let zh = format_menu_labels(&snap, "ABCD-1234");
+        assert!(zh.tasks.starts_with("运行中:"));
+        assert!(zh.lang_auto.starts_with("✓ "));
+        assert_eq!(zh.act_quit, "退出 t3-pwa");
     }
 }
