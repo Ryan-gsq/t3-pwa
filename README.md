@@ -39,7 +39,7 @@
    - Bidirectionally forwards `/ws` upgrades (`?orchestrationProtocol=2`) with upstream-negotiated `Sec-WebSocket-Protocol`, `X-Forwarded-Host`, and optional shared Bearer auto-login (`auto_login_t3_web = true`, stripping stale `t3_session_*` cookies on same-origin requests).
    - Streams `/api/*`, `/oauth/*`, static assets, SSE streams, and redirects/`Set-Cookie` untouched with RFC 7230 hop-by-hop header stripping.
 
-2. **Built-in iOS Touch & Gesture Adaptation** (`/_t3pwa/ios-adapt.js`, no phone-side Clash/Shadowrocket script injection needed)
+2. **Built-in iOS Touch & Gesture Adaptation** (`/_t3pwa/ios-adapt.js`)
    - 500ms long-press Hover (`:hover` / `@media (hover: hover)` dynamic stylesheet patching)
    - Two-finger tap for context menu while preserving text selection
    - Synthetic mouse events on `selectionchange` for floating selection toolbars
@@ -53,7 +53,7 @@
 4. **Declarative Web Push + Service Worker Fallback**
    - Pure Rust **RFC 8292 (VAPID ES256)** and **RFC 8291 (`aes128gcm`)** end-to-end encryption with bounded-concurrent delivery and automatic HTTP 404/410 subscription pruning.
    - Builds WebKit `NotificationJSONParser.cpp`-compatible Declarative Web Push JSON (`web_push: 8030`, `app_badge`, `mutable: false`, `notification.navigate` deep links).
-   - **Zero-config Multi-Domain Origin Detection**: Automatically records each device's HTTPS origin (`Origin` / `X-Forwarded-Proto` + `X-Forwarded-Host`) at subscription time, so devices accessing via different domains (e.g. Tailscale + custom domain) each receive matching `navigate`, `icon`, and VAPID `sub`.
+   - **Zero-config Multi-Domain Origin Detection**: Automatically records each device's HTTPS origin (`Origin` / `X-Forwarded-Proto` + `X-Forwarded-Host`) at subscription time, so devices accessing via different domains each receive matching `navigate`, `icon`, and VAPID `sub`.
    - **iOS 18.4+ / Safari 18.5+**: Uses `window.pushManager.subscribe(...)` directly — OS renders notifications, deep-links to the thread, and updates the Home Screen badge without a Service Worker.
    - **iOS 16.4–18.3 / Desktop Browsers**: Falls back automatically to `/_t3pwa/sw.js` (`Service-Worker-Allowed: /`) using the exact same `web_push: 8030` payload.
 
@@ -70,13 +70,15 @@
 
 ## Quick Start
 
-### 1. Build Release Binary (or macOS `.app` Bundle)
+### 1. Download or Build
+
+Download the prebuilt binary for **macOS / Windows / Linux** from [GitHub Releases](https://github.com/Ryan-gsq/t3-pwa/releases), or build from source:
 
 ```bash
 git clone https://github.com/Ryan-gsq/t3-pwa.git
 cd t3-pwa
 cargo build --release
-# Optional: package into dist/T3 PWA.app
+# Optional on macOS: package into dist/T3 PWA.app
 ./scripts/package-app.sh
 ```
 
@@ -85,22 +87,24 @@ cargo build --release
 Ensure T3 Code is running on `127.0.0.1:3773`, then run:
 
 ```bash
-./target/release/t3-pwa pair
+./t3-pwa pair
 # Or supply a one-time pairing token manually:
-./target/release/t3-pwa pair --token "<one-time-pairing-token>"
+./t3-pwa pair --token "<one-time-pairing-token>"
 ```
 
 ### 3. Run
 
 ```bash
-# macOS Menu Bar app (default)
-./target/release/t3-pwa
+# Desktop system tray / menu bar mode (default on macOS, Windows, and Linux desktop)
+./t3-pwa
 
 # Headless CLI mode (with optional auto-pair on startup)
-./target/release/t3-pwa run --headless --auto-pair
+./t3-pwa run --headless --auto-pair
 ```
 
-Menu bar status indicators: `T3` (idle), `T3 ●2` (2 running), `T3 !1·2` (1 needs approval/input, 2 running), `T3 ○` (reconnecting), `T3 ?` (unpaired).
+Then point your HTTPS reverse proxy or tunnel to `http://127.0.0.1:3774` instead of `3773`.
+
+Menu bar / tray status indicators: `T3` (idle), `T3 ●2` (2 running), `T3 !1·2` (1 needs approval/input, 2 running), `T3 ○` (reconnecting), `T3 ?` (unpaired).
 
 ---
 
@@ -127,30 +131,13 @@ Environment variable overrides (all centralized in `src/config.rs`):
 
 ---
 
-## Switching Tailscale Serve & Rollback
-
-Before switching your live HTTPS endpoint, verify `http://127.0.0.1:3774/` and `http://127.0.0.1:3774/_t3pwa/panel` locally.
-
-```bash
-# Check existing Tailscale Serve config
-tailscale serve status
-
-# Switch HTTPS ingress to t3-pwa
-tailscale serve --bg http://127.0.0.1:3774
-
-# Instant rollback to T3 Code directly
-tailscale serve --bg http://127.0.0.1:3773
-```
-
----
-
 ## iPhone Home Screen PWA Setup
 
 1. Open your HTTPS T3 Code URL in Safari and tap **Share → Add to Home Screen** (if not already added).
 2. Launch the PWA from your Home Screen.
 3. Tap the floating status pill on the screen edge (or visit `/_t3pwa/panel`).
-4. Tap **开启通知并订阅本机** (Enable Notifications & Subscribe) and grant notification permission (iOS 18.4+ uses Declarative Web Push).
-5. Tap **发送测试推送** (Send Test Push) to confirm lock-screen delivery, deep-link navigation, and Home Screen badge updates.
+4. Turn on the **Push Notifications** switch and grant notification permission (iOS 18.4+ uses Declarative Web Push).
+5. Trigger **Send Test Push** from the desktop tray / menu bar (or `t3-pwa test-push`) to confirm lock-screen delivery, deep-link navigation, and Home Screen badge updates.
 
 ---
 

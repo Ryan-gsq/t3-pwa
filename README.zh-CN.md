@@ -39,7 +39,7 @@
    - 严格按 HTTP `Upgrade: websocket` 双向转发 `/ws`（透传 `?orchestrationProtocol=2`、上游协商的 `Sec-WebSocket-Protocol`、`X-Forwarded-Host`），支持同源自动登录透传共享 Bearer 令牌（`auto_login_t3_web = true`，自动剥离过期 `t3_session_*` Cookie）。
    - `/api/*`、`/oauth/*`、静态资源、SSE 流式响应与重定向/`Set-Cookie` 零修改流式透传，完整遵循 RFC 7230 动态 `Connection` 逐跳头清理。
 
-2. **内置 iOS 交互手势适配**（`/_t3pwa/ios-adapt.js`，无需手机端 Clash/Shadowrocket 注入脚本）
+2. **内置 iOS 交互手势适配**（`/_t3pwa/ios-adapt.js`）
    - 500ms 长按触发 Hover（动态适配 `:hover` / `@media (hover: hover)` 样式表）
    - 双指轻点触发右键菜单（完整保留文本选区）
    - 正文选区浮条触发（`selectionchange` 合成鼠标事件）
@@ -53,7 +53,7 @@
 4. **Web Push（声明式优先 + Service Worker 兼容后备）与主屏幕角标**
    - 纯 Rust 实现 **RFC 8292 (VAPID ES256)** 与 **RFC 8291 (`aes128gcm`)** 端到端加密，支持有界并发投递与 HTTP 404/410 失效订阅自动清理。
    - 严格按 WebKit `NotificationJSONParser.cpp` 构造声明式 Web Push JSON（顶层 `web_push: 8030`、`app_badge`、`mutable: false` 及深链 `notification.navigate`）。
-   - **零配置多域名自动识别**：订阅时按设备自动提取当前访问的 HTTPS 域名（`Origin` / `X-Forwarded-Proto` + `X-Forwarded-Host`）并持久化；同时使用多个域名（如 Tailscale 域名 + 自定义域名）时，每台设备收到的推送 `navigate`、图标与 VAPID `sub` 均精准匹配各自域名。
+   - **零配置多域名自动识别**：订阅时按设备自动提取当前访问的 HTTPS 域名（`Origin` / `X-Forwarded-Proto` + `X-Forwarded-Host`）并持久化；同时使用多个域名访问时，每台设备收到的推送 `navigate`、图标与 VAPID `sub` 均精准匹配各自域名。
    - **iOS 18.4+ / Safari 18.5+**：直接通过 `window.pushManager.subscribe(...)` 订阅，系统原生渲染通知、点击直达对应会话并更新主屏幕角标，无需 Service Worker。
    - **旧版 iOS (16.4–18.3) / 桌面浏览器**：自动回退注册同源 `/_t3pwa/sw.js`（带 `Service-Worker-Allowed: /`），解析同一套 `web_push: 8030` 载荷。
 
@@ -70,13 +70,15 @@
 
 ## 快速开始
 
-### 1. 构建 Release 二进制（或打包 macOS `.app`）
+### 1. 下载预编译版本或从源码构建
+
+可直接从 [GitHub Releases](https://github.com/Ryan-gsq/t3-pwa/releases) 下载对应平台（**macOS / Windows / Linux**）的预编译包，或从源码构建：
 
 ```bash
 git clone https://github.com/Ryan-gsq/t3-pwa.git
 cd t3-pwa
 cargo build --release
-# 可选：打包为 dist/T3 PWA.app
+# macOS 可选：打包为 dist/T3 PWA.app
 ./scripts/package-app.sh
 ```
 
@@ -85,22 +87,24 @@ cargo build --release
 确认 T3 Code 已在 `127.0.0.1:3773` 运行后执行：
 
 ```bash
-./target/release/t3-pwa pair
+./t3-pwa pair
 # 或手动传入一次性配对码：
-./target/release/t3-pwa pair --token "<one-time-pairing-token>"
+./t3-pwa pair --token "<one-time-pairing-token>"
 ```
 
 ### 3. 启动应用
 
 ```bash
-# macOS 菜单栏模式（默认）
-./target/release/t3-pwa
+# 桌面系统托盘 / 菜单栏模式（macOS、Windows、Linux 桌面默认）
+./t3-pwa
 
 # 无头终端模式（支持启动时自动配对）
-./target/release/t3-pwa run --headless --auto-pair
+./t3-pwa run --headless --auto-pair
 ```
 
-菜单栏状态指示：`T3`（空闲）、`T3 ●2`（2 个运行中）、`T3 !1·2`（1 个待审批/输入、2 个运行中）、`T3 ○`（重连中）、`T3 ?`（未配对）。
+随后将你的 HTTPS 反向代理或内网穿透指向 `http://127.0.0.1:3774`（替代原 `3773` 端口）即可。
+
+菜单栏/托盘状态指示：`T3`（空闲）、`T3 ●2`（2 个运行中）、`T3 !1·2`（1 个待审批/输入、2 个运行中）、`T3 ○`（重连中）、`T3 ?`（未配对）。
 
 ---
 
@@ -127,30 +131,13 @@ auto_login_t3_web = true
 
 ---
 
-## Tailscale Serve 切换与一键回滚
-
-切换在线 HTTPS 入口前，建议先在本地验证 `http://127.0.0.1:3774/` 与 `http://127.0.0.1:3774/_t3pwa/panel`：
-
-```bash
-# 查看现有转发配置
-tailscale serve status
-
-# 切换到 t3-pwa 反向代理
-tailscale serve --bg http://127.0.0.1:3774
-
-# 异常时一键回滚至 T3 Code 3773 端口
-tailscale serve --bg http://127.0.0.1:3773
-```
-
----
-
 ## iPhone 主屏幕 PWA 配置步骤
 
 1. 在 Safari 打开你的 HTTPS T3 Code 地址，点击 **「分享 → 添加到主屏幕」**（若已添加可直接打开）。
 2. 从主屏幕图标启动 PWA。
 3. 点击屏幕边缘的悬浮胶囊（或直接访问 `/_t3pwa/panel`）。
-4. 点击 **「开启通知并订阅本机」** 并允许通知权限（iOS 18.4+ 自动启用声明式 Web Push）。
-5. 点击 **「发送测试推送」**，验证锁屏通知、点击跳转会话及主屏幕角标同步。
+4. 打开 **「本机推送通知」** 开关并允许通知权限（iOS 18.4+ 自动启用声明式 Web Push）。
+5. 在桌面端托盘/菜单栏点击 **「发送测试推送」**（或运行 `t3-pwa test-push`），验证锁屏通知、点击跳转会话及主屏幕角标同步。
 
 ---
 
